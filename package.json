@@ -1,0 +1,37 @@
+{
+  "name": "smart-travel-nepal-auth",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node ./node_modules/concurrently/dist/bin/concurrently.js -k \"node ./node_modules/tsx/dist/cli.mjs watch server/src/index.ts\" \"node ./node_modules/vite/bin/vite.js --host 0.0.0.0\"",
+    "dev:client": "node ./node_modules/vite/bin/vite.js --host 0.0.0.0",
+    "dev:server": "node ./node_modules/tsx/dist/cli.mjs watch server/src/index.ts",
+    "build": "node ./node_modules/typescript/bin/tsc --noEmit -p ./tsconfig.json && node ./node_modules/typescript/bin/tsc --noEmit -p ./server/tsconfig.json && node ./node_modules/vite/bin/vite.js build",
+    "start": "node ./node_modules/tsx/dist/cli.mjs server/src/index.ts"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "^9.0.7",
+    "@types/node": "^22.10.5",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.2",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.7"
+  }
+}
