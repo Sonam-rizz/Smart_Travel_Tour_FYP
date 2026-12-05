@@ -68,11 +68,7 @@ function App() {
   return (
     <main className="page-shell">
       <section className="auth-card" aria-labelledby="form-title">
-        <header className="brand">
-          <div className="brand-mark" aria-hidden="true"><span className="brand-peak">▲</span><span className="brand-swoosh" /></div>
-          <div className="brand-name">Smart Travel Nepal</div>
-          <div className="brand-tagline">Plan <span>•</span> Discover <span>•</span> Book</div>
-        </header>
+        <header className="brand" aria-hidden="true" />
 
         <div className="intro">
           <h1 id="form-title">{title}</h1>
