@@ -1,6 +1,6 @@
 ﻿# Smart Travel Nepal — authentication starter
 
-This workspace contains the first authentication slice of the Smart Travel Nepal project described in the proposal: a responsive plain-background login and registration UI, an Express/TypeScript API, and MongoDB user storage.
+This workspace contains the first authentication slice of the Smart Travel Nepal project described in the proposal: a responsive plain-background frontend, an Express/TypeScript API, and MongoDB user storage. Frontend code and configuration live in `frontend/`; API code lives in `backend/`.
 
 ## Requirements
 
