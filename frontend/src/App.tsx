@@ -16,6 +16,7 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function App() {
+  const [screen, setScreen] = useState<'home' | 'auth'>('home');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [role, setRole] = useState<Role>('traveler');
   const [showPassword, setShowPassword] = useState(false);
@@ -67,9 +68,20 @@ function App() {
   const title = mode === 'login' ? 'Welcome Back!' : 'Create Account';
   return (
     <main className="page-shell">
+      {screen === 'home' ? <section className="welcome-card" aria-labelledby="welcome-title">
+        <div className="welcome-brand-space" aria-hidden="true" />
+        <div className="welcome-copy">
+          <p className="welcome-eyebrow">SMART TRAVEL NEPAL</p>
+          <h1 id="welcome-title">Explore Nepal<br/>Your Way</h1>
+          <p className="welcome-description">Discover amazing destinations with ease.</p>
+        </div>
+        <div className="welcome-actions">
+          <button className="submit-button" type="button" onClick={() => { setMode('login'); setMessage(null); setScreen('auth'); }}>Log In <span aria-hidden="true">→</span></button>
+          <button className="outline-button" type="button" onClick={() => { setMode('register'); setMessage(null); setScreen('auth'); }}>Sign Up</button>
+        </div>
+      </section> :
       <section className="auth-card" aria-labelledby="form-title">
-        <header className="brand" aria-hidden="true" />
-
+        <button className="back-button" type="button" onClick={() => { setScreen('home'); setMessage(null); }} aria-label="Back to welcome page">←</button>
         <div className="intro">
           <h1 id="form-title">{title}</h1>
           <p>{mode === 'login' ? 'Log in to continue your journey' : 'Start planning your next trip'}</p>
@@ -103,8 +115,8 @@ function App() {
         </form>
 
         <p className="switch-mode">{mode === 'login' ? <>Don’t have an account? <button type="button" onClick={() => { setMode('register'); setMessage(null); }}>Sign Up</button></> : <>Already have an account? <button type="button" onClick={() => { setMode('login'); setMessage(null); }}>Log In</button></>}</p>
-        <p className="demo-note">Smart Travel Nepal</p>
       </section>
+      }
     </main>
   );
 }
