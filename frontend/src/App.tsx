@@ -48,8 +48,25 @@ function App() {
       const response = await fetch(`/api/auth/${mode === 'login' ? 'login' : 'register'}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message ?? 'Something went wrong. Please try again.');
+      const responseText = await response.text();
+      let result: { message?: string; token?: string; user?: { fullName?: string } } = {};
+      if (responseText.trim()) {
+        try {
+          result = JSON.parse(responseText) as typeof result;
+        } catch {
+          if (!response.ok) {
+            throw new Error(response.status >= 500
+              ? 'The account service is unavailable. Check that the API and database are running.'
+              : 'The server returned an unreadable response. Please try again.');
+          }
+        }
+      }
+      if (!response.ok) {
+        throw new Error(result.message ?? (response.status >= 500
+          ? 'The account service is unavailable. Check that the API and database are running.'
+          : 'Something went wrong. Please try again.'));
+      }
+      if (!result.token || !result.user) throw new Error('The server response was incomplete. Please try again.');
       if (mode === 'login' && !remember) {
         sessionStorage.setItem('smartTravelToken', result.token);
         localStorage.removeItem('smartTravelToken');
@@ -59,7 +76,7 @@ function App() {
       }
       setMessage({ kind: 'success', text: mode === 'register' ? 'Your account is ready. You are signed in.' : `Welcome back, ${result.user.fullName}!` });
     } catch (error) {
-      setMessage({ kind: 'error', text: error instanceof Error ? error.message : 'Could not reach the server.' });
+      setMessage({ kind: 'error', text: error instanceof TypeError ? 'Unable to reach the API. Start the backend and check its database connection.' : error instanceof Error ? error.message : 'Could not reach the server.' });
     } finally {
       setBusy(false);
     }

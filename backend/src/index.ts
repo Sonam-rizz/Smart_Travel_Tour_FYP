@@ -22,7 +22,12 @@ app.get("/api/health", (_req, res) =>
       mongoose.connection.readyState === 1 ? "connected" : "disconnected",
   }),
 );
-app.use("/api/auth", authRoutes);
+app.use("/api/auth", (_req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ message: "MongoDB is not connected." });
+  }
+  next();
+}, authRoutes);
 app.use(
   (
     error: unknown,
@@ -37,18 +42,19 @@ app.use(
   },
 );
 
-async function start() {
+function start() {
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error("Set MONGODB_URI in your .env file.");
   if (!process.env.JWT_SECRET)
     throw new Error("Set JWT_SECRET in your .env file.");
-  await mongoose.connect(uri);
   app.listen(port, () =>
     console.log(`Smart Travel API listening on http://localhost:${port}`),
   );
+  void mongoose.connect(uri).then(() => {
+    console.log("MongoDB connected.");
+  }).catch((error: unknown) => {
+    console.error("MongoDB connection failed. Check the connection string and Atlas network access:", error);
+  });
 }
 
-start().catch((error: unknown) => {
-  console.error("Could not start the API:", error);
-  process.exit(1);
-});
+start();

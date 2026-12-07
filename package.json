@@ -7,6 +7,7 @@
     "dev": "node ./node_modules/concurrently/dist/bin/concurrently.js -k \"node ./node_modules/tsx/dist/cli.mjs watch backend/src/index.ts\" \"node ./node_modules/vite/bin/vite.js --config frontend/vite.config.ts --host 0.0.0.0\"",
     "dev:client": "node ./node_modules/vite/bin/vite.js --config frontend/vite.config.ts --host 0.0.0.0",
     "dev:server": "node ./node_modules/tsx/dist/cli.mjs watch backend/src/index.ts",
+    "dev:phone": "node ./node_modules/concurrently/dist/bin/concurrently.js -k \"node ./node_modules/tsx/dist/cli.mjs watch backend/src/index.ts\" \"npm --prefix frontend/mobile run start\"",
     "build": "node ./node_modules/typescript/bin/tsc --noEmit -p ./frontend/tsconfig.json && node ./node_modules/typescript/bin/tsc --noEmit -p ./frontend/tsconfig.node.json && node ./node_modules/typescript/bin/tsc --noEmit -p ./backend/tsconfig.json && node ./node_modules/vite/bin/vite.js --config frontend/vite.config.ts build",
     "start": "node ./node_modules/tsx/dist/cli.mjs backend/src/index.ts"
   },
