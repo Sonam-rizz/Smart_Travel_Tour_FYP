@@ -14,7 +14,7 @@ This workspace contains the first authentication slice of the Smart Travel Nepal
 3. Run both the Vite app and API with `npm run dev`.
 4. Open `http://localhost:5173`.
 
-The API runs on `http://localhost:4000`. `GET /api/health` reports API and MongoDB connection status. Authentication endpoints are `POST /api/auth/register` and `POST /api/auth/login`.
+The API runs on `http://localhost:4000`. User records are stored in the `smart-travel-nepal` database, even if the database name is omitted from the MongoDB URI. `GET /api/health` reports API and MongoDB connection status and the selected database. Authentication endpoints are `POST /api/auth/register` and `POST /api/auth/login`.
 
 ## Preview on a phone with Expo Go
 

@@ -12,6 +12,7 @@ import authRoutes from "./routes/auth.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
+const databaseName = "smart-travel-nepal";
 
 app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? "http://localhost:5173" }));
 app.use(express.json({ limit: "20kb" }));
@@ -20,6 +21,10 @@ app.get("/api/health", (_req, res) =>
     status: "ok",
     database:
       mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+    databaseName:
+      mongoose.connection.readyState === 1
+        ? mongoose.connection.name
+        : databaseName,
   }),
 );
 app.use("/api/auth", (_req, res, next) => {
@@ -50,8 +55,8 @@ function start() {
   app.listen(port, () =>
     console.log(`Smart Travel API listening on http://localhost:${port}`),
   );
-  void mongoose.connect(uri).then(() => {
-    console.log("MongoDB connected.");
+  void mongoose.connect(uri, { dbName: databaseName }).then(() => {
+    console.log(`MongoDB connected to ${mongoose.connection.name}.`);
   }).catch((error: unknown) => {
     console.error("MongoDB connection failed. Check the connection string and Atlas network access:", error);
   });
