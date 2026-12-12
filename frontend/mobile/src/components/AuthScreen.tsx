@@ -49,7 +49,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.message ?? 'Something went wrong. Please try again.');
       await SecureStore.setItemAsync('smartTravelToken', result.token);
-      setNotice({ kind: 'success', text: mode === 'login' ? `Welcome back, ${result.user.fullName}!` : 'Your account is ready. You are signed in.' });
+      router.replace('/dashboard' as never);
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Could not reach the server.' });
     } finally {
