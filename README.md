@@ -9,7 +9,7 @@ This workspace contains the first authentication slice of the Smart Travel Nepal
 
 ## Run locally
 
-1. Copy `.env.example` to `backend/.env` and set `MONGODB_URI` and a long random `JWT_SECRET`.
+1. Copy `backend/.env.example` to `backend/.env` and set `MONGODB_URI`, a long random `JWT_SECRET`, and the email settings if you want OTP delivery through Gmail.
 2. Install dependencies with `npm install`.
 3. Run both the Vite app and API with `npm run dev`.
 4. Open `http://localhost:5173`.
