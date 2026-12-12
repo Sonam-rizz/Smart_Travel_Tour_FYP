@@ -1,16 +1,133 @@
+import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import jwt, { type JwtPayload } from 'jsonwebtoken';
+import { OtpChallenge, type OtpPurpose } from '../models/OtpChallenge.js';
 import { User } from '../models/User.js';
+import { sendOtpEmail } from '../services/email.js';
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const otpLifetimeMs = 10 * 60 * 1000;
+const resendDelayMs = 30 * 1000;
+const maxOtpAttempts = 5;
 
-function issueToken(id: string, role: string) {
+function jwtSecret() {
   const secret = process.env.JWT_SECRET;
   if (!secret) throw new Error('JWT_SECRET is not configured.');
-  return jwt.sign({ sub: id, role }, secret, { expiresIn: '7d' });
+  return secret;
 }
+
+function issueToken(id: string, role: string) {
+  return jwt.sign({ sub: id, role }, jwtSecret(), { expiresIn: '7d' });
+}
+
+function maskEmail(email: string) {
+  const [name, domain] = email.split('@');
+  if (!name || !domain) return email;
+  return `${name[0]}${'•'.repeat(Math.min(5, Math.max(3, name.length - 1)))}@${domain}`;
+}
+
+function hashOtp(email: string, purpose: OtpPurpose, code: string) {
+  return createHmac('sha256', process.env.OTP_SECRET || jwtSecret())
+    .update(`${email}:${purpose}:${code}`)
+    .digest('hex');
+}
+
+function newOtp() {
+  return randomInt(0, 1_000_000).toString().padStart(6, '0');
+}
+
+async function createAndSendOtp({
+  email,
+  purpose,
+  registration,
+  userId,
+  enforceCooldown = true,
+}: {
+  email: string;
+  purpose: OtpPurpose;
+  registration?: { fullName: string; phone: string; passwordHash: string; role: 'traveler' | 'travel-agency' };
+  userId?: string;
+  enforceCooldown?: boolean;
+}) {
+  await OtpChallenge.deleteMany({ email, purpose: { $ne: purpose } });
+  const previous = await OtpChallenge.findOne({ email, purpose });
+  if (enforceCooldown && previous && Date.now() - previous.requestedAt.getTime() < resendDelayMs) {
+    throw new Error('Please wait 30 seconds before requesting another code.');
+  }
+
+  const code = newOtp();
+  const now = new Date();
+  await OtpChallenge.findOneAndUpdate(
+    { email, purpose },
+    {
+      email,
+      purpose,
+      codeHash: hashOtp(email, purpose, code),
+      expiresAt: new Date(now.getTime() + otpLifetimeMs),
+      deleteAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+      attempts: 0,
+      requestedAt: now,
+      registration,
+      userId,
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true },
+  );
+
+  try {
+    const result = await sendOtpEmail(email, code);
+    return { delivery: result.delivery, developmentCode: result.delivery === 'development' ? code : undefined };
+  } catch (error) {
+    await OtpChallenge.deleteOne({ email, purpose });
+    throw error;
+  }
+}
+
+async function verifyOtp(email: string, code: string) {
+  const challenge = await OtpChallenge.findOne({ email }).sort({ requestedAt: -1 });
+  if (!challenge || challenge.expiresAt.getTime() <= Date.now()) {
+    throw new Error('That code has expired. Request a new one and try again.');
+  }
+  if (challenge.attempts >= maxOtpAttempts) {
+    throw new Error('Too many incorrect attempts. Wait 30 seconds, then request a new code.');
+  }
+
+  const submitted = Buffer.from(hashOtp(email, challenge.purpose, code), 'hex');
+  const expected = Buffer.from(challenge.codeHash, 'hex');
+  if (submitted.length !== expected.length || !timingSafeEqual(submitted, expected)) {
+    challenge.attempts += 1;
+    await challenge.save();
+    throw new Error(`That code is incorrect. ${maxOtpAttempts - challenge.attempts} attempts remaining.`);
+  }
+  return challenge;
+}
+
+function badRequest(res: import('express').Response, error: unknown) {
+  const message = error instanceof Error ? error.message : 'The request could not be completed.';
+  const status = message.startsWith('Please wait') ? 429 : 400;
+  return res.status(status).json({ message });
+}
+
+router.post('/login', async (req, res, next) => {
+  try {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (!emailPattern.test(email) || !password) return res.status(400).json({ message: 'Enter your email and password.' });
+
+    const user = await User.findOne({ email }).select('+passwordHash');
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+      return res.status(401).json({ message: 'Email or password is incorrect.' });
+    }
+
+    return res.json({
+      token: issueToken(String(user._id), user.role),
+      user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.post('/register', async (req, res, next) => {
   try {
@@ -22,29 +139,135 @@ router.post('/register', async (req, res, next) => {
 
     if (fullName.length < 2 || fullName.length > 100) return res.status(400).json({ message: 'Enter a name between 2 and 100 characters.' });
     if (!emailPattern.test(email)) return res.status(400).json({ message: 'Enter a valid email address.' });
-    if (phone.length < 7 || phone.length > 25) return res.status(400).json({ message: 'Enter a valid phone number.' });
+    if (!/^\d{10}$/.test(phone)) return res.status(400).json({ message: 'Enter a phone number with exactly 10 digits.' });
     if (password.length < 8 || password.length > 72) return res.status(400).json({ message: 'Password must be between 8 and 72 characters.' });
+    if (!/[0-9]/.test(password) || !/[^A-Za-z0-9\s]/.test(password)) return res.status(400).json({ message: 'Include at least one number and one special character in your password.' });
+    if (password !== req.body.confirmPassword) return res.status(400).json({ message: 'Your passwords do not match.' });
     if (!role) return res.status(400).json({ message: 'Choose Traveler or Travel Agency.' });
     if (await User.exists({ email })) return res.status(409).json({ message: 'An account with that email already exists.' });
 
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await User.create({ fullName, email, phone, passwordHash, role, ...(role === 'travel-agency' ? { agencyApprovalStatus: 'pending' } : {}) });
-    return res.status(201).json({ token: issueToken(String(user._id), role), user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus } });
+    const result = await createAndSendOtp({
+      email,
+      purpose: 'registration',
+      registration: { fullName, phone, passwordHash, role },
+    });
+    return res.status(202).json({
+      message: 'Code sent. Enter the verification code sent to your email.',
+      destination: maskEmail(email),
+      ...(result.developmentCode ? { developmentCode: result.developmentCode } : {}),
+    });
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Please wait')) return badRequest(res, error);
+    if (error instanceof Error && (error.message.startsWith('SMTP') || error.message.startsWith('We could not send') || error.message.startsWith('Email delivery'))) return res.status(503).json({ message: error.message });
+    next(error);
+  }
+});
+
+router.post('/verify-otp', async (req, res, next) => {
+  try {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const code = typeof req.body.code === 'string' ? req.body.code.replace(/\s/g, '') : '';
+    if (!emailPattern.test(email) || !/^\d{6}$/.test(code)) return res.status(400).json({ message: 'Enter the email address and six-digit code.' });
+    const challenge = await verifyOtp(email, code);
+    if (challenge.registration) {
+      if (await User.exists({ email })) {
+        await challenge.deleteOne();
+        return res.status(409).json({ message: 'An account with that email already exists.' });
+      }
+      const { fullName, phone, passwordHash, role } = challenge.registration;
+      const user = await User.create({
+        fullName,
+        email,
+        phone,
+        passwordHash,
+        role,
+        ...(role === 'travel-agency' ? { agencyApprovalStatus: 'pending' } : {}),
+      });
+      await challenge.deleteOne();
+      return res.status(201).json({
+        token: issueToken(String(user._id), role),
+        user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
+      });
+    }
+    if (!challenge.userId) return res.status(400).json({ message: 'This code request is no longer valid. Start again.' });
+    const resetToken = jwt.sign({ sub: String(challenge.userId), purpose: 'password-reset' }, jwtSecret(), { expiresIn: '10m' });
+    await challenge.deleteOne();
+    return res.json({ resetToken });
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes('code') || error.message.includes('attempt') || error.message.includes('expired'))) return badRequest(res, error);
     if (error && typeof error === 'object' && 'code' in error && error.code === 11000) return res.status(409).json({ message: 'An account with that email already exists.' });
     next(error);
   }
 });
 
-router.post('/login', async (req, res, next) => {
+router.post('/forgot-password', async (req, res, next) => {
   try {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body.password === 'string' ? req.body.password : '';
-    if (!emailPattern.test(email) || !password) return res.status(400).json({ message: 'Enter your email and password.' });
-    const user = await User.findOne({ email }).select('+passwordHash');
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) return res.status(401).json({ message: 'Email or password is incorrect.' });
-    return res.json({ token: issueToken(String(user._id), user.role), user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus } });
+    if (!emailPattern.test(email)) return res.status(400).json({ message: 'Enter a valid email address.' });
+    const user = await User.findOne({ email });
+    if (!user) return res.json({ message: 'If an account exists for that email, a verification code has been sent.' });
+    const result = await createAndSendOtp({ email, purpose: 'password-reset', userId: String(user._id) });
+    return res.json({
+      message: 'Code sent. Enter the verification code sent to your email.',
+      destination: maskEmail(email),
+      ...(result.developmentCode ? { developmentCode: result.developmentCode } : {}),
+    });
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Please wait')) return res.status(429).json({ message: error.message });
+    if (error instanceof Error && (error.message.startsWith('SMTP') || error.message.startsWith('We could not send') || error.message.startsWith('Email delivery'))) return res.status(503).json({ message: error.message });
+    next(error);
+  }
+});
+
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const authorization = req.get('authorization') || '';
+    const resetToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (password.length < 8 || password.length > 72) return res.status(400).json({ message: 'Password must be between 8 and 72 characters.' });
+    if (!/[0-9]/.test(password) || !/[^A-Za-z0-9\s]/.test(password)) return res.status(400).json({ message: 'Include at least one number and one special character in your password.' });
+    let payload: string | JwtPayload;
+    try {
+      payload = jwt.verify(resetToken, jwtSecret());
+    } catch {
+      return res.status(401).json({ message: 'Your reset session expired. Request a new verification code.' });
+    }
+    if (typeof payload === 'string' || payload.purpose !== 'password-reset' || typeof payload.sub !== 'string') {
+      return res.status(401).json({ message: 'This password reset request is not valid.' });
+    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const result = await User.updateOne({ _id: payload.sub }, { $set: { passwordHash } });
+    if (!result.matchedCount) return res.status(404).json({ message: 'The account could not be found.' });
+    return res.json({ message: 'Your password has been updated. You can now log in.' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/resend-otp', async (req, res, next) => {
+  try {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!emailPattern.test(email)) return res.status(400).json({ message: 'Enter a valid email address.' });
+
+    const previous = await OtpChallenge.findOne({ email }).sort({ requestedAt: -1 });
+    if (!previous) return res.status(400).json({ message: 'This code request expired. Start again.' });
+    let result: Awaited<ReturnType<typeof createAndSendOtp>>;
+    if (previous.registration) {
+      result = await createAndSendOtp({ email, purpose: previous.purpose, registration: previous.registration });
+    } else {
+      const user = await User.findOne({ email });
+      if (!user) return res.json({ message: 'If an account exists for that email, a verification code has been sent.' });
+      result = await createAndSendOtp({ email, purpose: previous.purpose, userId: String(user._id) });
+    }
+    return res.json({
+      message: 'A new verification code has been sent.',
+      destination: maskEmail(email),
+      ...(result.developmentCode ? { developmentCode: result.developmentCode } : {}),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Please wait')) return res.status(429).json({ message: error.message });
+    if (error instanceof Error && (error.message.startsWith('SMTP') || error.message.startsWith('We could not send') || error.message.startsWith('Email delivery'))) return res.status(503).json({ message: error.message });
     next(error);
   }
 });
