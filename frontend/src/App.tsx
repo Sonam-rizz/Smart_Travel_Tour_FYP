@@ -1,5 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import fewaLake from '../mobile/assets/fewa.jpg';
+import front1 from '../mobile/assets/front1.jpg';
+import front2 from '../mobile/assets/front2.jpg';
+import front3 from '../mobile/assets/front3.jpg';
+import front4 from '../mobile/assets/front4.jpg';
+
+const welcomeImages = [front1, front2, front3, front4];
 
 type DashboardIconName = 'pin' | 'bell' | 'search' | 'sliders' | 'bus' | 'hike' | 'home' | 'tours' | 'profile' | 'compass';
 
@@ -70,6 +76,8 @@ function App() {
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
+  const [activeWelcomeImage, setActiveWelcomeImage] = useState(0);
+  const welcomeCarousel = useRef<HTMLDivElement>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -306,15 +314,23 @@ function App() {
           </form>
         </div>
       </section> : screen === 'home' ? <section className="welcome-card" aria-labelledby="welcome-title">
-        <div className="welcome-brand-space" aria-hidden="true" />
+        <div className="welcome-carousel" ref={welcomeCarousel} role="region" aria-label="Nepal travel photos" tabIndex={0} onScroll={(event) => {
+          const carousel = event.currentTarget;
+          setActiveWelcomeImage(Math.max(0, Math.min(welcomeImages.length - 1, Math.round(carousel.scrollLeft / carousel.clientWidth))));
+        }}>
+          {welcomeImages.map((image, index) => <div className="welcome-slide" key={image} aria-label={`Nepal travel photo ${index + 1} of ${welcomeImages.length}`}><img src={image} alt={`Nepal mountain landscape ${index + 1}`} draggable="false"/></div>)}
+        </div>
+        <div className="welcome-shade" aria-hidden="true"/>
         <div className="welcome-copy">
-          <p className="welcome-eyebrow">SMART TRAVEL NEPAL</p>
-          <h1 id="welcome-title">Explore Nepal<br/>Your Way</h1>
-          <p className="welcome-description">Discover amazing destinations with ease.</p>
+          <p className="welcome-eyebrow">Smart Travel Across Nepal</p>
+          <h1 id="welcome-title">Every valley and<br/>peak, one route away.</h1>
+        </div>
+        <div className="welcome-dots" aria-label={`Photo ${activeWelcomeImage + 1} of ${welcomeImages.length}`}>
+          {welcomeImages.map((_, index) => <button key={index} type="button" className={index === activeWelcomeImage ? 'active' : ''} aria-label={`Show photo ${index + 1}`} aria-current={index === activeWelcomeImage ? 'true' : undefined} onClick={() => welcomeCarousel.current?.children[index]?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' })}/>) }
         </div>
         <div className="welcome-actions">
-          <button className="submit-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('login'); setMessage(null); setScreen('auth'); }}>Log In <span aria-hidden="true">→</span></button>
-          <button className="outline-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('register'); setMessage(null); setScreen('auth'); }}>Sign Up</button>
+          <button className="submit-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('login'); setMessage(null); setScreen('auth'); }}>Login</button>
+          <button className="outline-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('register'); setMessage(null); setScreen('auth'); }}>Sign up</button>
         </div>
       </section> :
       <section className="auth-card" aria-labelledby="form-title">
