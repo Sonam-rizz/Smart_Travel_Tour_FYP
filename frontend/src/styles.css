@@ -45,3 +45,24 @@
 .explore-package{min-height:30px;display:flex;align-items:center;gap:6px;padding:0 12px;border:0;border-radius:18px;background:#006b68;color:#fff;font:600 10px 'DM Sans',sans-serif;cursor:pointer}.explore-package svg{width:13px;height:13px}.no-destinations{padding:20px 12px;border:1px solid #cbd6d2;border-radius:14px;background:#fff;color:#586562;font-size:13px}.profile-panel{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding:14px;border:1px solid #cbd6d2;border-radius:12px;background:#fff;font-size:12px}.profile-panel button{border:0;background:transparent;color:#006b68;font-weight:700;cursor:pointer}
 .dashboard-nav{height:61px;flex:none;display:flex;align-items:center;justify-content:space-around;padding:0 5px;border-top:1px solid #cbd4d1;background:#fff}.dashboard-tab{flex:1;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;color:#404b47;font:10px 'DM Sans',sans-serif;cursor:pointer}.dashboard-tab span{display:grid;place-items:center;height:20px}.dashboard-tab svg{width:17px;height:17px}.dashboard-tab.active{color:#006d69;font-weight:700}
 @media(max-width:480px){.page-shell:has(.dashboard){display:block;min-height:100svh;padding:0;background:#f7f8f6}.dashboard{width:100%;height:100svh;min-height:0;margin:0;border:0;border-radius:0;box-shadow:none}.dashboard-scroll{padding-top:max(22px,calc(12px + env(safe-area-inset-top)));padding-bottom:18px}.dashboard-nav{padding-bottom:env(safe-area-inset-bottom)}}
+
+/* Phone verification and password reset */
+.page-shell:has(.otp-card){padding:0;background:#fff}
+.otp-card{position:relative;width:min(100%,430px);min-height:min(720px,100svh);display:grid;place-items:center;padding:42px 26px;background:#fff}
+.otp-content{position:relative;width:min(100%,360px);margin:auto;text-align:center;color:#202624}
+.otp-content h1{margin:0;color:#202624;font:800 23px/1.2 Manrope,'DM Sans',sans-serif;letter-spacing:-.6px}
+.otp-content p{margin:6px 0 0;color:#65716e;font-size:12px;line-height:1.45}
+.sent-content{padding-top:40px}.sent-content h1{font-size:22px}.sent-content>p{max-width:280px;margin:6px auto 0}
+.otp-primary{width:100%;height:45px;border:0;border-radius:24px;background:#005e5a;color:#fff;font:600 13px 'DM Sans',sans-serif;cursor:pointer}.otp-primary:hover{background:#004d49}.otp-primary:disabled{opacity:.65;cursor:wait}
+.sent-content .otp-primary{margin-top:17px;height:43px;font-size:12px}.otp-footnote{margin-top:10px!important;font-size:10px!important}
+.development-code{margin-top:9px!important;color:#00645f!important;font-size:11px!important}.development-code strong{letter-spacing:1.5px}
+.otp-back{position:absolute;top:-46px;left:0;width:34px;height:34px;border:0;border-radius:50%;background:#f3f7f5;color:#145f4d;font-size:20px;cursor:pointer}
+.verify-content h1{font-size:22px}.otp-subtitle{margin:5px 0 17px!important;font-size:11px!important}.otp-form{text-align:left}.otp-label{display:block;margin:0 0 5px;color:#394643;font-size:10px}
+.otp-inputs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin-bottom:12px}.otp-inputs input{width:100%;height:43px;padding:0;border:1px solid #d5dfdc;border-radius:11px;outline:0;background:#fff;color:#183d39;text-align:center;font:600 17px 'DM Sans',sans-serif}.otp-inputs input:focus{border-color:#006c67;box-shadow:0 0 0 2px rgba(0,108,103,.1)}
+.otp-form .notice{margin-bottom:10px}.otp-form .otp-primary{height:43px;font-size:12px}
+.otp-link-row{margin-top:11px!important;font-size:10px!important}.otp-link-row button{padding:0;border:0;background:transparent;color:#00655f;font:600 10px 'DM Sans',sans-serif;cursor:pointer}.otp-link-row button:disabled{opacity:.6;cursor:wait}.wrong-number{margin-top:9px!important}
+.reset-content h1{font-size:22px}.reset-form{margin-top:20px}.reset-form .input-wrap{height:48px}.reset-form .otp-primary{height:43px}
+.password-hint{margin:-4px 2px 0!important;color:#65716e!important;text-align:left;font-size:10px!important}
+.password-hint.met{color:#08765b!important}
+.input-disabled{background:#f4f6f5!important;opacity:.6}
+@media(max-width:480px){.page-shell:has(.otp-card){display:block;min-height:100svh;padding:0;background:#fff}.otp-card{width:100%;min-height:100svh;padding:calc(28px + env(safe-area-inset-top)) 26px max(28px,env(safe-area-inset-bottom))}.otp-content{width:100%;max-width:360px}.otp-back{top:-54px}.otp-inputs{gap:7px}.otp-inputs input{height:43px}}

@@ -14,7 +14,7 @@ This workspace contains the first authentication slice of the Smart Travel Nepal
 3. Run both the Vite app and API with `npm run dev`.
 4. Open `http://localhost:5173`.
 
-The API runs on `http://localhost:4000`. User records are stored in the `smart-travel-nepal` database, even if the database name is omitted from the MongoDB URI. `GET /api/health` reports API and MongoDB connection status and the selected database. Authentication endpoints are `POST /api/auth/register` and `POST /api/auth/login`.
+The API runs on `http://localhost:4000`. User records are stored in the `smart-travel-nepal` database, even if the database name is omitted from the MongoDB URI. `GET /api/health` reports API and MongoDB connection status and the selected database. Authentication endpoints include `POST /api/auth/register`, `POST /api/auth/verify-otp`, `POST /api/auth/login`, `POST /api/auth/forgot-password`, and `POST /api/auth/reset-password`.
 
 ## Preview on a phone with Expo Go
 
@@ -28,6 +28,8 @@ The native Expo app is in `frontend/mobile/`. If your network prevents devices f
 
 ## Account behavior
 
-Registration supports Traveler and Travel Agency accounts. Agency accounts are stored with `agencyApprovalStatus: "pending"`, matching the proposal's agency approval workflow. Passwords are hashed with bcrypt before storage. Successful sign-in returns a seven-day JWT; the web UI stores it in browser storage, and the mobile app stores it with SecureStore.
+Registration supports Traveler and Travel Agency accounts. Agency accounts are stored with `agencyApprovalStatus: "pending"`. Successful sign-in returns a seven-day JWT; the web UI stores it in browser storage, and the mobile app stores it with SecureStore.
 
-This is an authentication foundation, not yet the complete traveler mobile app or agency/admin dashboards. Password reset, email verification, agency approval tools, and role-protected pages are later workflow items.
+New accounts are created only after a six-digit email OTP is verified. Both registration and password reset use the same `verify-otp` endpoint; the server determines the next action from the stored challenge. Registration verification returns a login JWT. Password-reset verification returns a short-lived bearer token for the password update. OTPs expire after ten minutes and are limited to five verification attempts; resend requests are rate limited. Passwords and OTPs are stored as hashes.
+
+For real email delivery, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `OTP_FROM_EMAIL` in `backend/.env`. For Gmail, use your Gmail address and an App Password (not your normal account password). In local development without SMTP configured, the API returns a development-only OTP to the client and logs it in the backend terminal. Production refuses to send OTPs when email delivery is not configured.

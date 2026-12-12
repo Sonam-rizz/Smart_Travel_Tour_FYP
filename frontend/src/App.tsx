@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import fewaLake from '../mobile/assets/fewa.jpg';
 
 type DashboardIconName = 'pin' | 'bell' | 'search' | 'sliders' | 'bus' | 'hike' | 'home' | 'tours' | 'profile' | 'compass';
@@ -21,7 +21,19 @@ function DashboardIcon({ name }: { name: DashboardIconName }) {
 }
 
 type Role = 'traveler' | 'travel-agency';
+type OtpPurpose = 'registration' | 'password-reset';
 type IconName = 'mail' | 'lock' | 'user' | 'phone' | 'building';
+
+function passwordRequirementsMet(value: string) {
+  return /[0-9]/.test(value) && /[^A-Za-z0-9\s]/.test(value);
+}
+
+function passwordRequirementMessage(value: string) {
+  const missing = [];
+  if (!/[0-9]/.test(value)) missing.push('number');
+  if (!/[^A-Za-z0-9\s]/.test(value)) missing.push('special character');
+  return missing.length ? `Add a ${missing.join(' and a ')}.` : 'Requirements met';
+}
 
 function Icon({ name }: { name: IconName }) {
   const common = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
@@ -36,15 +48,25 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function App() {
-  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard'>(() =>
+  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard' | 'otp-sent' | 'verify-otp' | 'reset-password'>(() =>
     sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') ? 'dashboard' : 'home',
   );
   const [userName, setUserName] = useState(() =>
     sessionStorage.getItem('smartTravelUserName') || localStorage.getItem('smartTravelUserName') || 'Sonam',
   );
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [forgotPassword, setForgotPassword] = useState(false);
+  const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>('registration');
+  const [otpDestination, setOtpDestination] = useState('your email address');
+  const [developmentCode, setDevelopmentCode] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const otpInputs = useRef<Array<HTMLInputElement | null>>([]);
   const [role, setRole] = useState<Role>('traveler');
   const [showPassword, setShowPassword] = useState(false);
+  const [passwordRequirementMet, setPasswordRequirementMet] = useState(false);
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
@@ -54,15 +76,21 @@ function App() {
     setMessage(null);
     setBusy(true);
     const form = new FormData(event.currentTarget);
-    const body: Record<string, string> = {
-      email: String(form.get('email') ?? '').trim(),
-      password: String(form.get('password') ?? ''),
-    };
+    const submittedEmail = String(form.get('email') ?? email).trim().toLowerCase();
+    setEmail(submittedEmail);
+    const body: Record<string, string> = { email: submittedEmail };
+    if (mode === 'login' && !forgotPassword) body.password = String(form.get('password') ?? '');
     if (mode === 'register') {
       body.fullName = String(form.get('fullName') ?? '').trim();
-      body.phone = String(form.get('phone') ?? '').trim();
+      body.phone = String(form.get('phone') ?? phone).replace(/\D/g, '').slice(0, 10);
+      body.password = String(form.get('password') ?? '');
       body.confirmPassword = String(form.get('confirmPassword') ?? '');
       body.role = role;
+      if (!passwordRequirementsMet(body.password)) {
+        setMessage({ kind: 'error', text: 'Include at least one number and one special character in your password.' });
+        setBusy(false);
+        return;
+      }
       if (body.password !== body.confirmPassword) {
         setMessage({ kind: 'error', text: 'Your passwords do not match.' });
         setBusy(false);
@@ -70,11 +98,12 @@ function App() {
       }
     }
     try {
-      const response = await fetch(`/api/auth/${mode === 'login' ? 'login' : 'register'}`, {
+      const endpoint = mode === 'register' ? 'register' : forgotPassword ? 'forgot-password' : 'login';
+      const response = await fetch(`/api/auth/${endpoint}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const responseText = await response.text();
-      let result: { message?: string; token?: string; user?: { fullName?: string } } = {};
+      let result: { message?: string; token?: string; user?: { fullName?: string }; destination?: string; developmentCode?: string } = {};
       if (responseText.trim()) {
         try {
           result = JSON.parse(responseText) as typeof result;
@@ -91,20 +120,18 @@ function App() {
           ? 'The account service is unavailable. Check that the API and database are running.'
           : 'Something went wrong. Please try again.'));
       }
-      if (!result.token || !result.user) throw new Error('The server response was incomplete. Please try again.');
-      if (mode === 'login' && !remember) {
-        sessionStorage.setItem('smartTravelToken', result.token);
-        sessionStorage.setItem('smartTravelUserName', result.user.fullName ?? 'Traveler');
-        localStorage.removeItem('smartTravelToken');
-        localStorage.removeItem('smartTravelUserName');
+      if (mode === 'register' || forgotPassword) {
+        setOtpPurpose(mode === 'register' ? 'registration' : 'password-reset');
+        setOtpDestination(result.destination || 'your email address');
+        setDevelopmentCode(result.developmentCode || '');
+        setOtpCode('');
+        setScreen('otp-sent');
       } else {
-        localStorage.setItem('smartTravelToken', result.token);
-        localStorage.setItem('smartTravelUserName', result.user.fullName ?? 'Traveler');
-        sessionStorage.removeItem('smartTravelToken');
-        sessionStorage.removeItem('smartTravelUserName');
+        if (!result.token || !result.user) throw new Error('The server response was incomplete. Please try again.');
+        saveSession(result.token, result.user.fullName ?? 'Traveler', !remember);
+        setUserName(result.user.fullName ?? 'Traveler');
+        setScreen('dashboard');
       }
-      setUserName(result.user.fullName ?? 'Traveler');
-      setScreen('dashboard');
     } catch (error) {
       setMessage({ kind: 'error', text: error instanceof TypeError ? 'Unable to reach the API. Start the backend and check its database connection.' : error instanceof Error ? error.message : 'Could not reach the server.' });
     } finally {
@@ -112,7 +139,112 @@ function App() {
     }
   }
 
-  const title = mode === 'login' ? 'Welcome Back!' : 'Create Account';
+  function saveSession(token: string, name: string, temporary: boolean) {
+    const storage = temporary ? sessionStorage : localStorage;
+    const otherStorage = temporary ? localStorage : sessionStorage;
+    storage.setItem('smartTravelToken', token);
+    storage.setItem('smartTravelUserName', name);
+    otherStorage.removeItem('smartTravelToken');
+    otherStorage.removeItem('smartTravelUserName');
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^\d{6}$/.test(otpCode)) {
+      setMessage({ kind: 'error', text: 'Enter the six-digit verification code.' });
+      return;
+    }
+    setMessage(null);
+    setBusy(true);
+    try {
+      const response = await fetch('/api/auth/verify-otp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode }),
+      });
+      const result = await response.json() as { message?: string; token?: string; resetToken?: string; user?: { fullName?: string } };
+      if (!response.ok) throw new Error(result.message ?? 'The code could not be verified. Try again.');
+      if (otpPurpose === 'password-reset') {
+        if (!result.resetToken) throw new Error('The reset session could not be started. Request a new code.');
+        setResetToken(result.resetToken);
+        setScreen('reset-password');
+      } else {
+        if (!result.token || !result.user) throw new Error('The account could not be created. Please try again.');
+        saveSession(result.token, result.user.fullName ?? 'Traveler', false);
+        setUserName(result.user.fullName ?? 'Traveler');
+        setScreen('dashboard');
+      }
+    } catch (error) {
+      setMessage({ kind: 'error', text: error instanceof TypeError ? 'Unable to reach the API. Check that the backend is running.' : error instanceof Error ? error.message : 'The code could not be verified.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendCode() {
+    setMessage(null);
+    setBusy(true);
+    try {
+      const response = await fetch('/api/auth/resend-otp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+      });
+      const result = await response.json() as { message?: string; destination?: string; developmentCode?: string };
+      if (!response.ok) throw new Error(result.message ?? 'A new code could not be sent.');
+      setOtpDestination(result.destination || otpDestination);
+      setDevelopmentCode(result.developmentCode || '');
+      setOtpCode('');
+      setMessage({ kind: 'success', text: result.message ?? 'A new code has been sent.' });
+    } catch (error) {
+      setMessage({ kind: 'error', text: error instanceof TypeError ? 'Unable to reach the API. Check that the backend is running.' : error instanceof Error ? error.message : 'A new code could not be sent.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updatePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get('password') ?? '');
+    if (!passwordRequirementsMet(password)) {
+      setMessage({ kind: 'error', text: 'Include at least one number and one special character in your password.' });
+      return;
+    }
+    if (password !== String(form.get('confirmPassword') ?? '')) {
+      setMessage({ kind: 'error', text: 'Your passwords do not match.' });
+      return;
+    }
+    setMessage(null);
+    setBusy(true);
+    try {
+      const response = await fetch('/api/auth/reset-password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${resetToken}` }, body: JSON.stringify({ password }),
+      });
+      const result = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(result.message ?? 'Your password could not be updated.');
+      setMode('login');
+      setForgotPassword(false);
+      setScreen('auth');
+      setMessage({ kind: 'success', text: 'Password updated. Log in with your new password.' });
+    } catch (error) {
+      setMessage({ kind: 'error', text: error instanceof TypeError ? 'Unable to reach the API. Check that the backend is running.' : error instanceof Error ? error.message : 'Your password could not be updated.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateOtpDigit(index: number, value: string) {
+    const digits = value.replace(/\D/g, '');
+    if (digits.length > 1 && index === 0) {
+      const pasted = digits.slice(0, 6);
+      setOtpCode(pasted);
+      otpInputs.current[Math.min(pasted.length, 5)]?.focus();
+      return;
+    }
+    const next = otpCode.split('');
+    next[index] = digits.slice(-1);
+    setOtpCode(next.join('').slice(0, 6));
+    if (digits && index < 5) otpInputs.current[index + 1]?.focus();
+  }
+
+  const title = forgotPassword ? 'Reset Password' : mode === 'login' ? 'Welcome Back!' : 'Create Account';
   return (
     <main className="page-shell">
       {screen === 'dashboard' ? <UserDashboard name={userName} onLogout={() => {
@@ -122,7 +254,58 @@ function App() {
         localStorage.removeItem('smartTravelUserName');
         setUserName('Traveler');
         setScreen('home');
-      }} /> : screen === 'home' ? <section className="welcome-card" aria-labelledby="welcome-title">
+      }} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
+        <div className="otp-content sent-content">
+          <h1 id="otp-sent-title">{developmentCode ? 'Development code ready' : 'Code sent!'}</h1>
+          {developmentCode
+            ? <p>SMTP isn’t configured, so no email was sent. Use this local code to continue.</p>
+            : <p>We’ve sent a 6-digit verification code to {otpDestination}.</p>}
+          {developmentCode && <p className="development-code">Local development code: <strong>{developmentCode}</strong></p>}
+          <button className="otp-primary" type="button" onClick={() => { setMessage(null); setScreen('verify-otp'); otpInputs.current[0]?.focus(); }}>Enter verification code</button>
+          <p className="otp-footnote">Check your inbox to continue</p>
+        </div>
+      </section> : screen === 'verify-otp' ? <section className="otp-card" aria-labelledby="otp-title">
+        <div className="otp-content verify-content">
+          <button className="otp-back" type="button" onClick={() => { setScreen('otp-sent'); setMessage(null); }} aria-label="Back to code sent screen">←</button>
+          <h1 id="otp-title">Verify your email</h1>
+          <p className="otp-subtitle">Enter the 6-digit code we sent to<br/> {otpDestination}</p>
+          <form className="otp-form" onSubmit={verifyCode}>
+            <label className="otp-label">Verification code</label>
+            <div className="otp-inputs" role="group" aria-label="Six-digit verification code">
+              {Array.from({ length: 6 }, (_, index) => <input
+                key={index}
+                ref={(element) => { otpInputs.current[index] = element; }}
+                value={otpCode[index] ?? ''}
+                onChange={(event) => updateOtpDigit(index, event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Backspace' && !otpCode[index] && index > 0) otpInputs.current[index - 1]?.focus(); }}
+                onPaste={(event) => {
+                  if (index === 0) {
+                    const pasted = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+                    if (pasted) { event.preventDefault(); setOtpCode(pasted); otpInputs.current[Math.min(pasted.length, 5)]?.focus(); }
+                  }
+                }}
+                type="text" inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} maxLength={index === 0 ? 6 : 1} aria-label={`Digit ${index + 1}`}
+              />)}
+            </div>
+            {message && <div role="status" className={`notice ${message.kind}`}>{message.text}</div>}
+            <button className="otp-primary" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify code'}</button>
+          </form>
+          <p className="otp-link-row">Didn’t receive an email? <button type="button" onClick={resendCode} disabled={busy}>Resend code</button></p>
+          {developmentCode && <p className="development-code">Local development code: <strong>{developmentCode}</strong></p>}
+          <p className="otp-link-row wrong-number">Wrong email? <button type="button" onClick={() => { setScreen('auth'); setForgotPassword(otpPurpose === 'password-reset'); setMessage(null); }}>Change email</button></p>
+        </div>
+      </section> : screen === 'reset-password' ? <section className="otp-card" aria-labelledby="reset-title">
+        <div className="otp-content reset-content">
+          <h1 id="reset-title">Create a new password</h1>
+          <p className="otp-subtitle">Choose a new password for your account.</p>
+          <form className="auth-form reset-form" onSubmit={updatePassword}>
+            <PasswordField name="password" placeholder="New password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" showRequirement onRequirementChange={setPasswordRequirementMet}/>
+            <PasswordField name="confirmPassword" placeholder="Confirm new password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" disabled={!passwordRequirementMet}/>
+            {message && <div role="status" className={`notice ${message.kind}`}>{message.text}</div>}
+            <button className="otp-primary" type="submit" disabled={busy || !passwordRequirementMet}>{busy ? 'Updating…' : 'Update password'}</button>
+          </form>
+        </div>
+      </section> : screen === 'home' ? <section className="welcome-card" aria-labelledby="welcome-title">
         <div className="welcome-brand-space" aria-hidden="true" />
         <div className="welcome-copy">
           <p className="welcome-eyebrow">SMART TRAVEL NEPAL</p>
@@ -130,24 +313,24 @@ function App() {
           <p className="welcome-description">Discover amazing destinations with ease.</p>
         </div>
         <div className="welcome-actions">
-          <button className="submit-button" type="button" onClick={() => { setMode('login'); setMessage(null); setScreen('auth'); }}>Log In <span aria-hidden="true">→</span></button>
-          <button className="outline-button" type="button" onClick={() => { setMode('register'); setMessage(null); setScreen('auth'); }}>Sign Up</button>
+          <button className="submit-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('login'); setMessage(null); setScreen('auth'); }}>Log In <span aria-hidden="true">→</span></button>
+          <button className="outline-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('register'); setMessage(null); setScreen('auth'); }}>Sign Up</button>
         </div>
       </section> :
       <section className="auth-card" aria-labelledby="form-title">
-        <button className="back-button" type="button" onClick={() => { setScreen('home'); setMessage(null); }} aria-label="Back to welcome page">←</button>
+        <button className="back-button" type="button" onClick={() => { setScreen('home'); setForgotPassword(false); setMessage(null); }} aria-label="Back to welcome page">←</button>
         <div className="intro">
           <h1 id="form-title">{title}</h1>
-          <p>{mode === 'login' ? 'Log in to continue your journey' : 'Start planning your next trip'}</p>
+          <p>{forgotPassword ? 'We’ll send a verification code to your email' : mode === 'login' ? 'Log in to continue your journey' : 'Start planning your next trip'}</p>
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
-          {mode === 'register' && <>
+          {mode === 'register' && !forgotPassword && <>
             <label className="input-wrap"><Icon name="user"/><input name="fullName" placeholder="Full Name" autoComplete="name" required minLength={2}/></label>
-            <label className="input-wrap"><Icon name="mail"/><input name="email" type="email" placeholder="Email Address" autoComplete="email" required/></label>
-            <label className="input-wrap"><Icon name="phone"/><input name="phone" type="tel" placeholder="Phone Number" autoComplete="tel" required minLength={7}/></label>
-            <PasswordField name="password" placeholder="Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password"/>
-            <PasswordField name="confirmPassword" placeholder="Confirm Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password"/>
+            <label className="input-wrap"><Icon name="mail"/><input name="email" type="email" placeholder="Email Address" autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} required/></label>
+            <label className="input-wrap"><Icon name="phone"/><input name="phone" type="tel" inputMode="numeric" placeholder="Phone Number" autoComplete="off" value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))} maxLength={10} pattern="[0-9]{10}" title="Enter exactly 10 digits" required/></label>
+            <PasswordField name="password" placeholder="Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" showRequirement onRequirementChange={setPasswordRequirementMet}/>
+            <PasswordField name="confirmPassword" placeholder="Confirm Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" disabled={!passwordRequirementMet}/>
             <fieldset className="role-picker">
               <legend>I am a:</legend>
               <button type="button" className={role === 'traveler' ? 'role-option selected' : 'role-option'} onClick={() => setRole('traveler')}><Icon name="user"/>Traveler</button>
@@ -156,19 +339,20 @@ function App() {
           </>}
 
           {mode === 'login' && <>
-            <label className="input-wrap"><Icon name="mail"/><input name="email" type="email" placeholder="Email Address" autoComplete="email" required/></label>
-            <PasswordField name="password" placeholder="Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="current-password"/>
-            <div className="form-options">
+            <label className="input-wrap"><Icon name="mail"/><input name="email" type="email" placeholder="Email Address" autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} required/></label>
+            {!forgotPassword && <PasswordField name="password" placeholder="Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="current-password"/>}
+            {!forgotPassword && <div className="form-options">
               <label className="remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)}/><span>Remember Me</span></label>
-              <button className="text-button" type="button" onClick={() => setMessage({ kind: 'error', text: 'Password reset is not available yet. Please contact the administrator.' })}>Forgot Password?</button>
-            </div>
+              <button className="text-button" type="button" onClick={() => { setForgotPassword(true); setMessage(null); }}>Forgot Password?</button>
+            </div>}
           </>}
 
           {message && <div role="status" className={`notice ${message.kind}`}>{message.text}</div>}
-          <button className="submit-button" type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Log In' : 'Sign Up'} <span aria-hidden="true">→</span></button>
+          <button className="submit-button" type="submit" disabled={busy || (mode === 'register' && !passwordRequirementMet)}>{busy ? 'Please wait…' : forgotPassword ? 'Send verification code' : mode === 'login' ? 'Log In' : 'Sign Up'} {!forgotPassword && <span aria-hidden="true">→</span>}</button>
         </form>
 
-        <p className="switch-mode">{mode === 'login' ? <>Don’t have an account? <button type="button" onClick={() => { setMode('register'); setMessage(null); }}>Sign Up</button></> : <>Already have an account? <button type="button" onClick={() => { setMode('login'); setMessage(null); }}>Log In</button></>}</p>
+        {!forgotPassword && <p className="switch-mode">{mode === 'login' ? <>Don’t have an account? <button type="button" onClick={() => { setEmail(''); setPhone(''); setMode('register'); setMessage(null); }}>Sign Up</button></> : <>Already have an account? <button type="button" onClick={() => { setEmail(''); setPhone(''); setMode('login'); setForgotPassword(false); setMessage(null); }}>Log In</button></>}</p>}
+        {forgotPassword && <p className="switch-mode"><button type="button" onClick={() => { setForgotPassword(false); setMessage(null); }}>Back to login</button></p>}
       </section>
       }
     </main>
@@ -246,8 +430,11 @@ function UserDashboard({ name, onLogout }: { name: string; onLogout: () => void 
   </section>;
 }
 
-function PasswordField({ name, placeholder, visible, onToggle, autoComplete }: { name: string; placeholder: string; visible: boolean; onToggle: () => void; autoComplete: string }) {
-  return <label className="input-wrap"><Icon name="lock"/><input name={name} type={visible ? 'text' : 'password'} placeholder={placeholder} autoComplete={autoComplete} minLength={8} required/><button type="button" className="visibility-toggle" onClick={onToggle} aria-label={visible ? 'Hide password' : 'Show password'}>{visible ? 'Hide' : 'Show'}</button></label>;
+function PasswordField({ name, placeholder, visible, onToggle, autoComplete, showRequirement = false, onRequirementChange, disabled = false }: { name: string; placeholder: string; visible: boolean; onToggle: () => void; autoComplete: string; showRequirement?: boolean; onRequirementChange?: (met: boolean) => void; disabled?: boolean }) {
+  const [value, setValue] = useState('');
+  useEffect(() => { onRequirementChange?.(false); }, [onRequirementChange]);
+  const requirementMet = passwordRequirementsMet(value);
+  return <><label className={`input-wrap${disabled ? ' input-disabled' : ''}`}><Icon name="lock"/><input name={name} type={visible ? 'text' : 'password'} placeholder={placeholder} autoComplete={autoComplete} minLength={8} required disabled={disabled} onChange={(event) => { setValue(event.target.value); onRequirementChange?.(passwordRequirementsMet(event.target.value)); }}/><button type="button" className="visibility-toggle" onClick={onToggle} aria-label={visible ? 'Hide password' : 'Show password'}>{visible ? 'Hide' : 'Show'}</button></label>{showRequirement && value.length > 0 && <p className={`password-hint${requirementMet ? ' met' : ''}`}>{passwordRequirementMessage(value)}</p>}</>;
 }
 
 export default App;
