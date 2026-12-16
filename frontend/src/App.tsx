@@ -138,7 +138,7 @@ function App() {
         setScreen('otp-sent');
       } else {
         if (!result.token || !result.user) throw new Error('The server response was incomplete. Please try again.');
-        saveSession(result.token, result.user.fullName ?? 'Traveler', !remember);
+        saveSession(result.token, result.user.fullName ?? 'Traveler', !remember, result.user.role);
         setUserName(result.user.fullName ?? 'Traveler');
         setIsAdmin(result.user.role === 'admin');
         if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
