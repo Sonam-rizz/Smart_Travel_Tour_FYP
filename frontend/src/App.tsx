@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import AdminDashboard from './AdminDashboard';
 import fewaLake from '../mobile/assets/fewa.jpg';
 import front1 from '../mobile/assets/front1.jpg';
 import front2 from '../mobile/assets/front2.jpg';
@@ -60,6 +61,7 @@ function App() {
   const [userName, setUserName] = useState(() =>
     sessionStorage.getItem('smartTravelUserName') || localStorage.getItem('smartTravelUserName') || 'Sonam',
   );
+  const [isAdmin, setIsAdmin] = useState(() => sessionStorage.getItem('smartTravelRole') === 'admin' || localStorage.getItem('smartTravelRole') === 'admin');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -111,7 +113,7 @@ function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const responseText = await response.text();
-      let result: { message?: string; token?: string; user?: { fullName?: string }; destination?: string; developmentCode?: string } = {};
+      let result: { message?: string; token?: string; user?: { fullName?: string; role?: string }; destination?: string; developmentCode?: string } = {};
       if (responseText.trim()) {
         try {
           result = JSON.parse(responseText) as typeof result;
@@ -138,6 +140,8 @@ function App() {
         if (!result.token || !result.user) throw new Error('The server response was incomplete. Please try again.');
         saveSession(result.token, result.user.fullName ?? 'Traveler', !remember);
         setUserName(result.user.fullName ?? 'Traveler');
+        setIsAdmin(result.user.role === 'admin');
+        if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -147,13 +151,15 @@ function App() {
     }
   }
 
-  function saveSession(token: string, name: string, temporary: boolean) {
+  function saveSession(token: string, name: string, temporary: boolean, accountRole?: string) {
     const storage = temporary ? sessionStorage : localStorage;
     const otherStorage = temporary ? localStorage : sessionStorage;
     storage.setItem('smartTravelToken', token);
     storage.setItem('smartTravelUserName', name);
+    if (accountRole) storage.setItem('smartTravelRole', accountRole);
     otherStorage.removeItem('smartTravelToken');
     otherStorage.removeItem('smartTravelUserName');
+    otherStorage.removeItem('smartTravelRole');
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
@@ -168,16 +174,23 @@ function App() {
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode }),
       });
-      const result = await response.json() as { message?: string; token?: string; resetToken?: string; user?: { fullName?: string } };
+      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string } };
       if (!response.ok) throw new Error(result.message ?? 'The code could not be verified. Try again.');
       if (otpPurpose === 'password-reset') {
         if (!result.resetToken) throw new Error('The reset session could not be started. Request a new code.');
         setResetToken(result.resetToken);
         setScreen('reset-password');
       } else {
+        if (result.agencyApprovalPending) {
+          setMode('login'); setScreen('auth');
+          setMessage({ kind: 'success', text: result.message || 'Your agency application is waiting for admin approval.' });
+          return;
+        }
         if (!result.token || !result.user) throw new Error('The account could not be created. Please try again.');
-        saveSession(result.token, result.user.fullName ?? 'Traveler', false);
+        if (result.user.role === 'travel-agency' && result.user.agencyApprovalStatus !== 'approved') throw new Error('Your agency account is waiting for admin approval.');
+        saveSession(result.token, result.user.fullName ?? 'Traveler', false, result.user.role);
         setUserName(result.user.fullName ?? 'Traveler');
+        setIsAdmin(result.user.role === 'admin');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -255,12 +268,21 @@ function App() {
   const title = forgotPassword ? 'Reset Password' : mode === 'login' ? 'Welcome Back!' : 'Create Account';
   return (
     <main className="page-shell">
-      {screen === 'dashboard' ? <UserDashboard name={userName} onLogout={() => {
+      {screen === 'dashboard' ? isAdmin ? <AdminDashboard name={userName} onLogout={() => {
+        sessionStorage.removeItem('smartTravelToken'); localStorage.removeItem('smartTravelToken');
+        sessionStorage.removeItem('smartTravelUserName'); localStorage.removeItem('smartTravelUserName');
+        sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
+        setIsAdmin(false); setUserName('Traveler'); setScreen('home');
+      }} /> : <UserDashboard name={userName} onLogout={() => {
         sessionStorage.removeItem('smartTravelToken');
         sessionStorage.removeItem('smartTravelUserName');
         localStorage.removeItem('smartTravelToken');
         localStorage.removeItem('smartTravelUserName');
+        sessionStorage.removeItem('smartTravelRole');
+        localStorage.removeItem('smartTravelRole');
         setUserName('Traveler');
+        setIsAdmin(false);
+        if (window.location.pathname === '/admin') window.history.replaceState({}, '', '/');
         setScreen('home');
       }} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
         <div className="otp-content sent-content">

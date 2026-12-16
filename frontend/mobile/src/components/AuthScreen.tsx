@@ -109,6 +109,11 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
         setResetToken(result.resetToken);
         setOtpStep('reset');
       } else {
+        if (result.agencyApprovalPending) {
+          setOtpStep(null);
+          setNotice({ kind: 'success', text: result.message ?? 'Your agency account is waiting for admin approval.' });
+          return;
+        }
         await SecureStore.setItemAsync('smartTravelToken', result.token);
         router.replace('/dashboard' as never);
       }

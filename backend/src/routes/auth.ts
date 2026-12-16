@@ -120,6 +120,13 @@ router.post('/login', async (req, res, next) => {
       return res.status(401).json({ message: 'Email or password is incorrect.' });
     }
 
+    if (user.role === 'travel-agency' && user.agencyApprovalStatus !== 'approved') {
+      const message = user.agencyApprovalStatus === 'rejected'
+        ? 'Your travel agency application was not approved. Contact support for details.'
+        : 'Your travel agency account is waiting for admin approval.';
+      return res.status(403).json({ message });
+    }
+
     return res.json({
       token: issueToken(String(user._id), user.role),
       user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
@@ -185,6 +192,13 @@ router.post('/verify-otp', async (req, res, next) => {
         ...(role === 'travel-agency' ? { agencyApprovalStatus: 'pending' } : {}),
       });
       await challenge.deleteOne();
+      if (role === 'travel-agency') {
+        return res.status(202).json({
+          agencyApprovalPending: true,
+          message: 'Your email is verified. Your agency account will be available after admin approval.',
+          user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
+        });
+      }
       return res.status(201).json({
         token: issueToken(String(user._id), role),
         user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
