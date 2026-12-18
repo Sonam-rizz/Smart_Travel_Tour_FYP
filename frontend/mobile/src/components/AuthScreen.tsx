@@ -13,12 +13,15 @@ import {
 import { router } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
+import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 
 type Mode = 'login' | 'register';
 type Role = 'traveler' | 'travel-agency';
 type Notice = { kind: 'error' | 'success'; text: string } | null;
 type OtpPurpose = 'registration' | 'password-reset';
 type OtpStep = 'sent' | 'verify' | 'reset' | null;
+type AgencyDocument = { uri: string; name: string; mimeType: string; size: number };
 
 const host = Constants.expoConfig?.hostUri?.split(':')[0];
 const API_BASE = (process.env.EXPO_PUBLIC_API_URL || `http://${host || 'localhost'}:4000/api`).replace(/\/$/, '');
@@ -53,6 +56,29 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [agencyDocument, setAgencyDocument] = useState<AgencyDocument | null>(null);
+  const [agencyPendingComplete, setAgencyPendingComplete] = useState(false);
+
+  async function chooseAgencyDocument() {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/jpeg', 'image/png'], copyToCacheDirectory: true, multiple: false });
+      if (result.canceled) return;
+      const file = result.assets[0];
+      const mimeType = file.mimeType || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+      if (file.size && file.size > 3 * 1024 * 1024) {
+        setNotice({ kind: 'error', text: 'Choose a company document smaller than 3 MB.' });
+        return;
+      }
+      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) {
+        setNotice({ kind: 'error', text: 'Choose a PDF, JPG, or PNG company document.' });
+        return;
+      }
+      setAgencyDocument({ uri: file.uri, name: file.name, mimeType, size: file.size || 0 });
+      setNotice(null);
+    } catch {
+      setNotice({ kind: 'error', text: 'The company document could not be selected. Please try again.' });
+    }
+  }
 
   async function submit() {
     setNotice(null);
@@ -64,12 +90,21 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
       setNotice({ kind: 'error', text: 'Include at least one number and one special character in your password.' });
       return;
     }
+    if (mode === 'register' && role === 'travel-agency' && !agencyDocument) {
+      setNotice({ kind: 'error', text: 'Attach your company document before signing up.' });
+      return;
+    }
     setBusy(true);
     try {
       const endpoint = mode === 'register' ? 'register' : forgotPassword ? 'forgot-password' : 'login';
-      const payload = mode === 'register'
+      const payload: Record<string, string> = mode === 'register'
         ? { fullName: fullName.trim(), email: email.trim(), phone, password, confirmPassword, role }
         : forgotPassword ? { email: email.trim() } : { email: email.trim(), password };
+      if (mode === 'register' && role === 'travel-agency' && agencyDocument) {
+        payload.documentName = agencyDocument.name;
+        payload.documentType = agencyDocument.mimeType;
+        payload.documentData = await new File(agencyDocument.uri).base64();
+      }
       const response = await fetch(`${API_BASE}/auth/${endpoint}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
@@ -83,7 +118,11 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
         setOtpStep('sent');
         return;
       }
+      if (result.user?.role === 'travel-agency' && result.user.agencyApprovalStatus !== 'approved') {
+        throw new Error('Your agency application is awaiting admin review. We will email you after a decision.');
+      }
       await SecureStore.setItemAsync('smartTravelToken', result.token);
+      await SecureStore.setItemAsync('smartTravelRole', result.user?.role || 'traveler');
       router.replace('/dashboard' as never);
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Could not reach the server.' });
@@ -110,11 +149,12 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
         setOtpStep('reset');
       } else {
         if (result.agencyApprovalPending) {
+          setAgencyPendingComplete(true);
           setOtpStep(null);
-          setNotice({ kind: 'success', text: result.message ?? 'Your agency account is waiting for admin approval.' });
           return;
         }
         await SecureStore.setItemAsync('smartTravelToken', result.token);
+        await SecureStore.setItemAsync('smartTravelRole', 'traveler');
         router.replace('/dashboard' as never);
       }
     } catch (error) {
@@ -226,6 +266,10 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     );
   }
 
+  if (agencyPendingComplete) {
+    return <View style={styles.page}><View style={styles.pendingContent}><Text style={styles.pendingIcon}>✓</Text><Text style={styles.otpTitle}>Application sent for review</Text><Text style={styles.otpSubtitle}>Your email is verified and your company document was sent to the admin. We’ll email you when your agency is approved.</Text><Pressable style={styles.otpButton} onPress={() => router.replace('/login')}><Text style={styles.otpButtonText}>Go to log in</Text></Pressable></View></View>;
+  }
+
   return (
     <View style={styles.page}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -236,10 +280,10 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
           <View style={styles.authContent}>
             <View style={styles.intro}>
               <Text style={styles.title}>{forgotPassword ? 'Reset Password' : mode === 'login' ? 'Welcome Back!' : 'Create Account'}</Text>
-              <Text style={styles.subtitle}>{forgotPassword ? 'We’ll send a verification code to your email' : mode === 'login' ? 'Log in to continue your journey' : 'Start planning your next trip'}</Text>
+              <Text style={styles.subtitle}>{forgotPassword ? 'We’ll send a verification code to your email' : mode === 'login' ? 'Log in to continue your journey' : role === 'travel-agency' ? 'Register your travel agency for verification' : 'Start planning your next trip'}</Text>
             </View>
-            {mode === 'register' && <Field value={fullName} onChangeText={setFullName} placeholder="Full Name" autoCapitalize="words" />}
-            <Field value={email} onChangeText={setEmail} placeholder="Email Address" keyboardType="email-address" autoCapitalize="none" />
+            {mode === 'register' && <Field value={fullName} onChangeText={setFullName} placeholder={role === 'travel-agency' ? 'Full Name / Agency Name' : 'Full Name'} autoCapitalize="words" />}
+            <Field value={email} onChangeText={setEmail} placeholder="example@email.com" keyboardType="email-address" autoCapitalize="none" />
             {mode === 'register' && <Field value={phone} onChangeText={(value) => setPhone(value.replace(/\D/g, '').slice(0, 10))} placeholder="Phone Number" keyboardType="number-pad" maxLength={10} />}
             {!(mode === 'login' && forgotPassword) && <PasswordInput value={password} onChangeText={(value) => { setPassword(value); if (!passwordRequirementsMet(value)) setConfirmPassword(''); }} placeholder="Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
             {mode === 'register' && <PasswordInput value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Confirm Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} disabled={!passwordRequirementsMet(password)} />}
@@ -248,7 +292,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
               <View style={styles.roleArea}>
                 <Text style={styles.roleLabel}>I am a:</Text>
                 <View style={styles.roleRow}>
-                  <RoleButton title="Traveler" selected={role === 'traveler'} onPress={() => setRole('traveler')} />
+                  <RoleButton title="Traveler" selected={role === 'traveler'} onPress={() => { setRole('traveler'); setAgencyDocument(null); }} />
                   <RoleButton title="Travel Agency" selected={role === 'travel-agency'} onPress={() => setRole('travel-agency')} />
                 </View>
               </View>
@@ -257,8 +301,12 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
                 <Text style={styles.link}>Forgot Password?</Text>
               </Pressable>
             ) : <Pressable style={styles.forgot} onPress={() => setForgotPassword(false)}><Text style={styles.link}>Back to log in</Text></Pressable>}
+            {mode === 'register' && role === 'travel-agency' && <View style={styles.documentArea}>
+              <Text style={styles.roleLabel}>Company Document</Text>
+              <Pressable style={styles.documentButton} onPress={() => void chooseAgencyDocument()} accessibilityRole="button"><Text numberOfLines={1} style={styles.documentName}>{agencyDocument?.name || 'Upload Company Document (PDF / JPG)'}</Text><Text style={styles.documentAttach}>{agencyDocument ? 'Change' : 'Attach'}</Text></Pressable>
+            </View>}
             {notice && <Text style={[styles.notice, notice.kind === 'error' ? styles.error : styles.success]}>{notice.text}</Text>}
-              <Pressable style={[styles.primaryButton, (busy || (mode === 'register' && !passwordRequirementsMet(password))) && styles.disabled]} onPress={submit} disabled={busy || (mode === 'register' && !passwordRequirementsMet(password))} accessibilityRole="button">
+              <Pressable style={[styles.primaryButton, (busy || (mode === 'register' && (!passwordRequirementsMet(password) || (role === 'travel-agency' && !agencyDocument)))) && styles.disabled]} onPress={submit} disabled={busy || (mode === 'register' && (!passwordRequirementsMet(password) || (role === 'travel-agency' && !agencyDocument)))} accessibilityRole="button">
               {busy ? <ActivityIndicator color="#fff" /> : <><Text style={styles.primaryLabel}>{forgotPassword ? 'Send verification code' : mode === 'login' ? 'Log In' : 'Sign Up'}</Text>{!forgotPassword && <Text style={styles.arrow}>→</Text>}</>}
             </Pressable>
             {!forgotPassword && <View style={styles.switchRow}>
@@ -308,6 +356,7 @@ const styles = StyleSheet.create({
   backButton: { position: 'absolute', top: 14, left: 17, zIndex: 1, width: 40, height: 40, justifyContent: 'center' },
   backLabel: { color: '#145f4d', fontSize: 38, lineHeight: 42 },
   authContent: { width: '100%', gap: 13 },
+  pendingContent: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 28, gap: 14 }, pendingIcon: { width: 54, height: 54, borderRadius: 27, overflow: 'hidden', backgroundColor: '#e4f7ed', color: '#08724c', textAlign: 'center', textAlignVertical: 'center', fontSize: 30, fontWeight: '800' },
   intro: { alignItems: 'center', marginBottom: 12 },
   title: { color: '#086247', fontSize: 29, fontWeight: '800', textAlign: 'center' },
   subtitle: { color: '#273349', fontSize: 15, marginTop: 5, textAlign: 'center' },
@@ -317,6 +366,7 @@ const styles = StyleSheet.create({
   forgot: { alignSelf: 'flex-end', paddingVertical: 2 }, link: { color: '#086247', fontSize: 13, fontWeight: '700' },
   roleArea: { gap: 8, marginTop: 2 }, roleLabel: { color: '#273349', fontSize: 13 }, roleRow: { flexDirection: 'row', gap: 9 },
   roleButton: { flex: 1, minHeight: 43, paddingHorizontal: 8, borderRadius: 24, borderWidth: 1, borderColor: '#b8d1c8', alignItems: 'center', justifyContent: 'center' },
+  documentArea: { gap: 7 }, documentButton: { height: 48, borderWidth: 1, borderColor: '#d0d9d4', borderRadius: 26, backgroundColor: '#f4f6f4', paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, documentName: { flex: 1, color: '#496057', fontSize: 12 }, documentAttach: { color: '#005d49', fontSize: 12, fontWeight: '700' },
   roleSelected: { backgroundColor: '#087356', borderColor: '#087356' }, roleText: { color: '#145d49', fontSize: 12, fontWeight: '600' }, roleSelectedText: { color: '#fff' },
   notice: { borderRadius: 12, padding: 11, fontSize: 13, lineHeight: 18 }, error: { color: '#8c2f2f', backgroundColor: '#fff0f0' }, success: { color: '#17613d', backgroundColor: '#effaf3' },
   primaryButton: { minHeight: 54, borderRadius: 30, backgroundColor: '#087356', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 14 },
