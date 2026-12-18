@@ -1,6 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import { User } from '../models/User.js';
+import { sendAgencyApprovalEmail } from '../services/email.js';
 
 const router = Router();
 
@@ -39,7 +40,15 @@ router.patch('/agencies/:id/review', async (req, res, next) => {
       { new: true },
     ).select('fullName email phone agencyApprovalStatus createdAt').lean();
     if (!agency) return res.status(404).json({ message: 'Agency application not found.' });
-    res.json({ agency });
+    let emailDelivery: 'email' | 'development' = 'development';
+    if (status === 'approved') {
+      try {
+        emailDelivery = (await sendAgencyApprovalEmail(agency.email, agency.fullName)).delivery;
+      } catch (error) {
+        return res.status(502).json({ agency, message: error instanceof Error ? `${agency.fullName} was approved, but the email could not be sent. ${error.message}` : 'Agency approved, but the email could not be sent.' });
+      }
+    }
+    res.json({ agency, emailDelivery, message: status === 'approved' ? `Agency approved. Approval email ${emailDelivery === 'email' ? 'sent' : 'logged in development mode'}.` : 'Agency application rejected.' });
   } catch (error) { next(error); }
 });
 

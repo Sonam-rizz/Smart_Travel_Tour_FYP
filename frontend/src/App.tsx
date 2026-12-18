@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import AdminDashboard from './AdminDashboard';
+import AgencyDashboard from './AgencyDashboard';
 import fewaLake from '../mobile/assets/fewa.jpg';
 import front1 from '../mobile/assets/front1.jpg';
 import front2 from '../mobile/assets/front2.jpg';
@@ -62,6 +63,7 @@ function App() {
     sessionStorage.getItem('smartTravelUserName') || localStorage.getItem('smartTravelUserName') || 'Sonam',
   );
   const [isAdmin, setIsAdmin] = useState(() => sessionStorage.getItem('smartTravelRole') === 'admin' || localStorage.getItem('smartTravelRole') === 'admin');
+  const [isAgency, setIsAgency] = useState(() => sessionStorage.getItem('smartTravelRole') === 'travel-agency' || localStorage.getItem('smartTravelRole') === 'travel-agency');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -141,6 +143,7 @@ function App() {
         saveSession(result.token, result.user.fullName ?? 'Traveler', !remember, result.user.role);
         setUserName(result.user.fullName ?? 'Traveler');
         setIsAdmin(result.user.role === 'admin');
+        setIsAgency(result.user.role === 'travel-agency');
         if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
         setScreen('dashboard');
       }
@@ -191,6 +194,7 @@ function App() {
         saveSession(result.token, result.user.fullName ?? 'Traveler', false, result.user.role);
         setUserName(result.user.fullName ?? 'Traveler');
         setIsAdmin(result.user.role === 'admin');
+        setIsAgency(result.user.role === 'travel-agency');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -272,7 +276,12 @@ function App() {
         sessionStorage.removeItem('smartTravelToken'); localStorage.removeItem('smartTravelToken');
         sessionStorage.removeItem('smartTravelUserName'); localStorage.removeItem('smartTravelUserName');
         sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
-        setIsAdmin(false); setUserName('Traveler'); setScreen('home');
+        setIsAdmin(false); setIsAgency(false); setUserName('Traveler'); setScreen('home');
+      }} /> : isAgency ? <AgencyDashboard name={userName} onLogout={() => {
+        sessionStorage.removeItem('smartTravelToken'); localStorage.removeItem('smartTravelToken');
+        sessionStorage.removeItem('smartTravelUserName'); localStorage.removeItem('smartTravelUserName');
+        sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
+        setIsAgency(false); setUserName('Traveler'); setScreen('home');
       }} /> : <UserDashboard name={userName} onLogout={() => {
         sessionStorage.removeItem('smartTravelToken');
         sessionStorage.removeItem('smartTravelUserName');
@@ -282,6 +291,7 @@ function App() {
         localStorage.removeItem('smartTravelRole');
         setUserName('Traveler');
         setIsAdmin(false);
+        setIsAgency(false);
         if (window.location.pathname === '/admin') window.history.replaceState({}, '', '/');
         setScreen('home');
       }} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
