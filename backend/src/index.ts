@@ -9,13 +9,14 @@ import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
 import authRoutes from "./routes/auth.js";
+import adminRoutes from "./routes/admin.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
 const databaseName = "smart-travel-nepal";
 
 app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? "http://localhost:5173" }));
-app.use(express.json({ limit: "20kb" }));
+app.use(express.json({ limit: "5mb" }));
 app.get("/api/health", (_req, res) =>
   res.json({
     status: "ok",
@@ -33,6 +34,10 @@ app.use("/api/auth", (_req, res, next) => {
   }
   next();
 }, authRoutes);
+app.use("/api/admin", (_req, res, next) => {
+  if (mongoose.connection.readyState !== 1) return res.status(503).json({ message: "MongoDB is not connected." });
+  next();
+}, adminRoutes);
 app.use(
   (
     error: unknown,

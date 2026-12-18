@@ -9,6 +9,11 @@ const userSchema = new Schema({
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['traveler', 'travel-agency', 'admin'], default: 'traveler', required: true },
   agencyApprovalStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: undefined },
+  companyDocument: {
+    name: { type: String },
+    contentType: { type: String, enum: ['application/pdf', 'image/jpeg', 'image/png'] },
+    data: { type: String, select: false },
+  },
 }, { timestamps: true, versionKey: false });
 
 userSchema.index({ email: 1 }, { unique: true });

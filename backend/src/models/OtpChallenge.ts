@@ -7,6 +7,9 @@ type RegistrationData = {
   phone: string;
   passwordHash: string;
   role: 'traveler' | 'travel-agency';
+  documentName?: string;
+  documentType?: string;
+  documentData?: string;
 };
 
 export type OtpChallengeDocument = {
@@ -34,6 +37,9 @@ const otpChallengeSchema = new Schema<OtpChallengeDocument>({
     phone: { type: String },
     passwordHash: { type: String },
     role: { type: String, enum: ['traveler', 'travel-agency'] },
+    documentName: { type: String },
+    documentType: { type: String },
+    documentData: { type: String },
   },
   userId: { type: Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true, versionKey: false });
