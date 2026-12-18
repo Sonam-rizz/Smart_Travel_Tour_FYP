@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import { OtpChallenge, type OtpPurpose } from '../models/OtpChallenge.js';
 import { User } from '../models/User.js';
-import { sendOtpEmail } from '../services/email.js';
+import { notifyAdminAgencyApplication, sendOtpEmail } from '../services/email.js';
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -47,7 +47,7 @@ async function createAndSendOtp({
 }: {
   email: string;
   purpose: OtpPurpose;
-  registration?: { fullName: string; phone: string; passwordHash: string; role: 'traveler' | 'travel-agency' };
+  registration?: { fullName: string; phone: string; passwordHash: string; role: 'traveler' | 'travel-agency'; documentName?: string; documentType?: string; documentData?: string };
   userId?: string;
   enforceCooldown?: boolean;
 }) {
@@ -121,10 +121,7 @@ router.post('/login', async (req, res, next) => {
     }
 
     if (user.role === 'travel-agency' && user.agencyApprovalStatus !== 'approved') {
-      const message = user.agencyApprovalStatus === 'rejected'
-        ? 'Your travel agency application was not approved. Contact support for details.'
-        : 'Your travel agency account is waiting for admin approval.';
-      return res.status(403).json({ message });
+      return res.status(403).json({ message: user.agencyApprovalStatus === 'rejected' ? 'Your agency application was not approved. Contact support for details.' : 'Your agency application is awaiting admin review. We will email you after a decision.' });
     }
 
     return res.json({
@@ -143,6 +140,9 @@ router.post('/register', async (req, res, next) => {
     const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const role = req.body.role === 'travel-agency' ? 'travel-agency' : req.body.role === 'traveler' ? 'traveler' : null;
+    const documentName = typeof req.body.documentName === 'string' ? req.body.documentName.slice(0, 180) : '';
+    const documentType = typeof req.body.documentType === 'string' ? req.body.documentType : '';
+    const documentData = typeof req.body.documentData === 'string' ? req.body.documentData : '';
 
     if (fullName.length < 2 || fullName.length > 100) return res.status(400).json({ message: 'Enter a name between 2 and 100 characters.' });
     if (!emailPattern.test(email)) return res.status(400).json({ message: 'Enter a valid email address.' });
@@ -151,13 +151,14 @@ router.post('/register', async (req, res, next) => {
     if (!/[0-9]/.test(password) || !/[^A-Za-z0-9\s]/.test(password)) return res.status(400).json({ message: 'Include at least one number and one special character in your password.' });
     if (password !== req.body.confirmPassword) return res.status(400).json({ message: 'Your passwords do not match.' });
     if (!role) return res.status(400).json({ message: 'Choose Traveler or Travel Agency.' });
+    if (role === 'travel-agency' && (!documentName || !['application/pdf', 'image/jpeg', 'image/png'].includes(documentType) || !/^[A-Za-z0-9+/]+={0,2}$/.test(documentData) || documentData.length > 4_200_000)) return res.status(400).json({ message: 'Attach a valid PDF, JPG, or PNG company document under 3 MB.' });
     if (await User.exists({ email })) return res.status(409).json({ message: 'An account with that email already exists.' });
 
     const passwordHash = await bcrypt.hash(password, 12);
     const result = await createAndSendOtp({
       email,
       purpose: 'registration',
-      registration: { fullName, phone, passwordHash, role },
+      registration: { fullName, phone, passwordHash, role, ...(role === 'travel-agency' ? { documentName, documentType, documentData } : {}) },
     });
     return res.status(202).json({
       message: 'Code sent. Enter the verification code sent to your email.',
@@ -183,6 +184,11 @@ router.post('/verify-otp', async (req, res, next) => {
         return res.status(409).json({ message: 'An account with that email already exists.' });
       }
       const { fullName, phone, passwordHash, role } = challenge.registration;
+      if (role === 'travel-agency') {
+        const { documentName, documentType, documentData } = challenge.registration;
+        if (!documentName || !documentType || !documentData) return res.status(400).json({ message: 'The company document is missing. Please restart agency registration.' });
+        await notifyAdminAgencyApplication({ fullName, email, phone, documentName, documentType, documentData });
+      }
       const user = await User.create({
         fullName,
         email,
@@ -190,6 +196,7 @@ router.post('/verify-otp', async (req, res, next) => {
         passwordHash,
         role,
         ...(role === 'travel-agency' ? { agencyApprovalStatus: 'pending' } : {}),
+        ...(role === 'travel-agency' ? { companyDocument: { name: challenge.registration.documentName, contentType: challenge.registration.documentType, data: challenge.registration.documentData } } : {}),
       });
       await challenge.deleteOne();
       if (role === 'travel-agency') {

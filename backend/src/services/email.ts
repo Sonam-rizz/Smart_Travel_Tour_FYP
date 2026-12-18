@@ -2,33 +2,55 @@ import nodemailer from 'nodemailer';
 
 type EmailDelivery = 'email' | 'development';
 
-async function sendEmail(to: string, subject: string, text: string, html: string): Promise<EmailDelivery> {
+export async function notifyAdminAgencyApplication(agency: { fullName: string; email: string; phone: string; documentName: string; documentType: string; documentData: string }): Promise<void> {
+  const recipient = process.env.ADMIN_NOTIFICATION_EMAIL || process.env.SMTP_USER;
+  if (!recipient) {
+    if (process.env.NODE_ENV === 'production') throw new Error('Set ADMIN_NOTIFICATION_EMAIL to receive agency application alerts.');
+    console.info(`[Agency application notification] ${agency.fullName} (${agency.email}, ${agency.phone}) submitted a verified application. Document: ${agency.documentName}`);
+    return;
+  }
   const host = process.env.SMTP_HOST;
   const user = process.env.SMTP_USER;
   const password = process.env.SMTP_PASSWORD;
   const port = Number(process.env.SMTP_PORT || 465);
   const from = process.env.OTP_FROM_EMAIL || user;
-
-  if ((!host && !user && !password) || ((!user || !password) && process.env.NODE_ENV !== 'production')) {
-    console.info(`[Email development mode] ${subject} for ${to}: ${text}`);
-    return 'development';
+  if ((!host && !user && !password) && process.env.NODE_ENV !== 'production') {
+    console.info(`[Agency application notification] Would email ${recipient}: ${agency.fullName} (${agency.email}, ${agency.phone}) applied. Document: ${agency.documentName}`);
+    return;
   }
   if (!host || !user || !password || !from) throw new Error('SMTP email settings are incomplete.');
   const transporter = nodemailer.createTransport({ host, port, secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE.toLowerCase() === 'true' : port === 465, auth: { user, pass: password } });
   try {
-    await transporter.sendMail({ from: `Smart Travel Nepal <${from}>`, to, subject, text, html });
-    return 'email';
+    await transporter.sendMail({
+      from: `Smart Travel Nepal <${from}>`, to: recipient,
+      subject: `Agency approval request: ${agency.fullName}`,
+      text: `A travel agency has verified its email and is requesting platform access.\n\nAgency: ${agency.fullName}\nEmail: ${agency.email}\nPhone: ${agency.phone}\nReview the attached company document before approving access.`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#202624"><h2 style="color:#005e5a">Travel agency application</h2><p>A verified travel agency is requesting platform access.</p><p><b>Agency:</b> ${agency.fullName.replace(/[&<>"']/g, '')}<br><b>Email:</b> ${agency.email}<br><b>Phone:</b> ${agency.phone}</p><p>The company document is attached for your review.</p></div>`,
+      attachments: [{ filename: agency.documentName.replace(/[\\/]/g, '_'), content: Buffer.from(agency.documentData, 'base64'), contentType: agency.documentType }],
+    });
   } catch (error) {
-    console.error('SMTP rejected the email:', error instanceof Error ? error.message : error);
-    throw new Error('We could not send the email. Check the SMTP settings and recipient address.');
+    console.error('SMTP rejected the agency application notification:', error instanceof Error ? error.message : error);
+    throw new Error('The admin notification email could not be sent. Check SMTP and ADMIN_NOTIFICATION_EMAIL.');
   } finally { transporter.close(); }
 }
 
-export async function sendAgencyApprovalEmail(to: string, name: string): Promise<{ delivery: EmailDelivery }> {
+export async function sendAgencyApprovedEmail(to: string, name: string): Promise<void> {
+  const host = process.env.SMTP_HOST;
+  const user = process.env.SMTP_USER;
+  const password = process.env.SMTP_PASSWORD;
+  const port = Number(process.env.SMTP_PORT || 465);
+  const from = process.env.OTP_FROM_EMAIL || user;
   const subject = 'Your Smart Travel Nepal agency is approved';
-  const text = `Hello ${name}, your travel agency account has been approved. You can now sign in to the Smart Travel Nepal Agency Portal.`;
-  const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#202624"><h2 style="color:#005e5a">Your agency is approved</h2><p>Hello ${name.replace(/[&<>"']/g, '')},</p><p>Your Smart Travel Nepal travel agency account has been approved. You can now sign in to the Agency Portal and manage your travel services.</p><p>We look forward to working with you.</p><p>Smart Travel Nepal</p></div>`;
-  return { delivery: await sendEmail(to, subject, text, html) };
+  const text = `Hello ${name}, your travel agency account has been approved. You can now sign in to Smart Travel Nepal.`;
+  if ((!host && !user && !password) && process.env.NODE_ENV !== 'production') {
+    console.info(`[Agency approval email development mode] ${subject} for ${to}: ${text}`);
+    return;
+  }
+  if (!host || !user || !password || !from) throw new Error('SMTP email settings are incomplete.');
+  const transporter = nodemailer.createTransport({ host, port, secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE.toLowerCase() === 'true' : port === 465, auth: { user, pass: password } });
+  try {
+    await transporter.sendMail({ from: `Smart Travel Nepal <${from}>`, to, subject, text, html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#202624"><h2 style="color:#005e5a">Your agency is approved</h2><p>Hello ${name.replace(/[&<>"']/g, '')},</p><p>Your Smart Travel Nepal agency application has been approved. You can now sign in and access the Agency Portal.</p></div>` });
+  } finally { transporter.close(); }
 }
 
 export async function sendOtpEmail(to: string, code: string): Promise<{ delivery: EmailDelivery }> {

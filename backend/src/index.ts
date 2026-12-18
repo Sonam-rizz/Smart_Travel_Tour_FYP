@@ -16,7 +16,7 @@ const port = Number(process.env.PORT ?? 4000);
 const databaseName = "smart-travel-nepal";
 
 app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? "http://localhost:5173" }));
-app.use(express.json({ limit: "20kb" }));
+app.use(express.json({ limit: "5mb" }));
 app.get("/api/health", (_req, res) =>
   res.json({
     status: "ok",

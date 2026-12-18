@@ -62,8 +62,7 @@ function App() {
   const [userName, setUserName] = useState(() =>
     sessionStorage.getItem('smartTravelUserName') || localStorage.getItem('smartTravelUserName') || 'Sonam',
   );
-  const [isAdmin, setIsAdmin] = useState(() => sessionStorage.getItem('smartTravelRole') === 'admin' || localStorage.getItem('smartTravelRole') === 'admin');
-  const [isAgency, setIsAgency] = useState(() => sessionStorage.getItem('smartTravelRole') === 'travel-agency' || localStorage.getItem('smartTravelRole') === 'travel-agency');
+  const [accountRole, setAccountRole] = useState(() => sessionStorage.getItem('smartTravelRole') || localStorage.getItem('smartTravelRole') || 'traveler');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -75,6 +74,7 @@ function App() {
   const [resetToken, setResetToken] = useState('');
   const otpInputs = useRef<Array<HTMLInputElement | null>>([]);
   const [role, setRole] = useState<Role>('traveler');
+  const [agencyDocument, setAgencyDocument] = useState<File | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [passwordRequirementMet, setPasswordRequirementMet] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -98,6 +98,32 @@ function App() {
       body.password = String(form.get('password') ?? '');
       body.confirmPassword = String(form.get('confirmPassword') ?? '');
       body.role = role;
+      if (role === 'travel-agency') {
+        if (!agencyDocument) {
+          setMessage({ kind: 'error', text: 'Attach your company registration document (PDF or JPG).'});
+          setBusy(false);
+          return;
+        }
+        if (agencyDocument.size > 3 * 1024 * 1024 || !['application/pdf', 'image/jpeg', 'image/png'].includes(agencyDocument.type)) {
+          setMessage({ kind: 'error', text: 'Use a PDF, JPG, or PNG file under 3 MB.' });
+          setBusy(false);
+          return;
+        }
+        body.documentName = agencyDocument.name;
+        body.documentType = agencyDocument.type;
+        try {
+          body.documentData = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+            reader.onerror = () => reject(new Error('The company document could not be read.'));
+            reader.readAsDataURL(agencyDocument);
+          });
+        } catch {
+          setMessage({ kind: 'error', text: 'The company document could not be read. Please select it again.' });
+          setBusy(false);
+          return;
+        }
+      }
       if (!passwordRequirementsMet(body.password)) {
         setMessage({ kind: 'error', text: 'Include at least one number and one special character in your password.' });
         setBusy(false);
@@ -139,8 +165,12 @@ function App() {
         setOtpCode('');
         setScreen('otp-sent');
       } else {
+        if (result.user?.role === 'travel-agency' && result.user.agencyApprovalStatus !== 'approved') {
+          throw new Error('Your agency application is waiting for admin approval. We will email you when it is approved.');
+        }
         if (!result.token || !result.user) throw new Error('The server response was incomplete. Please try again.');
         saveSession(result.token, result.user.fullName ?? 'Traveler', !remember, result.user.role);
+        setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
         setIsAdmin(result.user.role === 'admin');
         setIsAgency(result.user.role === 'travel-agency');
@@ -154,12 +184,12 @@ function App() {
     }
   }
 
-  function saveSession(token: string, name: string, temporary: boolean, accountRole?: string) {
+  function saveSession(token: string, name: string, temporary: boolean, roleName = 'traveler') {
     const storage = temporary ? sessionStorage : localStorage;
     const otherStorage = temporary ? localStorage : sessionStorage;
     storage.setItem('smartTravelToken', token);
     storage.setItem('smartTravelUserName', name);
-    if (accountRole) storage.setItem('smartTravelRole', accountRole);
+    storage.setItem('smartTravelRole', roleName);
     otherStorage.removeItem('smartTravelToken');
     otherStorage.removeItem('smartTravelUserName');
     otherStorage.removeItem('smartTravelRole');
@@ -177,7 +207,7 @@ function App() {
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode }),
       });
-      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string } };
+      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string } };
       if (!response.ok) throw new Error(result.message ?? 'The code could not be verified. Try again.');
       if (otpPurpose === 'password-reset') {
         if (!result.resetToken) throw new Error('The reset session could not be started. Request a new code.');
@@ -186,12 +216,12 @@ function App() {
       } else {
         if (result.agencyApprovalPending) {
           setMode('login'); setScreen('auth');
-          setMessage({ kind: 'success', text: result.message || 'Your agency application is waiting for admin approval.' });
+          setMessage({ kind: 'success', text: result.message || 'Your agency application has been sent to the admin for review. We will email you after approval.' });
           return;
         }
         if (!result.token || !result.user) throw new Error('The account could not be created. Please try again.');
-        if (result.user.role === 'travel-agency' && result.user.agencyApprovalStatus !== 'approved') throw new Error('Your agency account is waiting for admin approval.');
-        saveSession(result.token, result.user.fullName ?? 'Traveler', false, result.user.role);
+        saveSession(result.token, result.user.fullName ?? 'Traveler', false);
+        setAccountRole('traveler');
         setUserName(result.user.fullName ?? 'Traveler');
         setIsAdmin(result.user.role === 'admin');
         setIsAgency(result.user.role === 'travel-agency');
@@ -272,23 +302,19 @@ function App() {
   const title = forgotPassword ? 'Reset Password' : mode === 'login' ? 'Welcome Back!' : 'Create Account';
   return (
     <main className="page-shell">
-      {screen === 'dashboard' ? isAdmin ? <AdminDashboard name={userName} onLogout={() => {
-        sessionStorage.removeItem('smartTravelToken'); localStorage.removeItem('smartTravelToken');
-        sessionStorage.removeItem('smartTravelUserName'); localStorage.removeItem('smartTravelUserName');
-        sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
-        setIsAdmin(false); setIsAgency(false); setUserName('Traveler'); setScreen('home');
-      }} /> : isAgency ? <AgencyDashboard name={userName} onLogout={() => {
-        sessionStorage.removeItem('smartTravelToken'); localStorage.removeItem('smartTravelToken');
-        sessionStorage.removeItem('smartTravelUserName'); localStorage.removeItem('smartTravelUserName');
-        sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
-        setIsAgency(false); setUserName('Traveler'); setScreen('home');
+      {screen === 'dashboard' ? accountRole === 'admin' ? <AdminDashboard name={userName} onLogout={() => {
+        ['smartTravelToken', 'smartTravelUserName', 'smartTravelRole'].forEach((key) => { sessionStorage.removeItem(key); localStorage.removeItem(key); });
+        setAccountRole('traveler'); setUserName('Traveler'); setScreen('home');
+      }} /> : accountRole === 'travel-agency' ? <AgencyDashboard name={userName} onLogout={() => {
+        ['smartTravelToken', 'smartTravelUserName', 'smartTravelRole'].forEach((key) => { sessionStorage.removeItem(key); localStorage.removeItem(key); });
+        setAccountRole('traveler'); setUserName('Traveler'); setScreen('home');
       }} /> : <UserDashboard name={userName} onLogout={() => {
         sessionStorage.removeItem('smartTravelToken');
         sessionStorage.removeItem('smartTravelUserName');
         localStorage.removeItem('smartTravelToken');
         localStorage.removeItem('smartTravelUserName');
-        sessionStorage.removeItem('smartTravelRole');
-        localStorage.removeItem('smartTravelRole');
+        sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
+        setAccountRole('traveler');
         setUserName('Traveler');
         setIsAdmin(false);
         setIsAgency(false);
@@ -369,21 +395,22 @@ function App() {
         <button className="back-button" type="button" onClick={() => { setScreen('home'); setForgotPassword(false); setMessage(null); }} aria-label="Back to welcome page">←</button>
         <div className="intro">
           <h1 id="form-title">{title}</h1>
-          <p>{forgotPassword ? 'We’ll send a verification code to your email' : mode === 'login' ? 'Log in to continue your journey' : 'Start planning your next trip'}</p>
+          <p>{forgotPassword ? 'We’ll send a verification code to your email' : mode === 'login' ? 'Log in to continue your journey' : role === 'travel-agency' ? 'Register your travel agency for verification' : 'Start planning your next trip'}</p>
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
           {mode === 'register' && !forgotPassword && <>
-            <label className="input-wrap"><Icon name="user"/><input name="fullName" placeholder="Full Name" autoComplete="name" required minLength={2}/></label>
-            <label className="input-wrap"><Icon name="mail"/><input name="email" type="email" placeholder="Email Address" autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} required/></label>
-            <label className="input-wrap"><Icon name="phone"/><input name="phone" type="tel" inputMode="numeric" placeholder="Phone Number" autoComplete="off" value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))} maxLength={10} pattern="[0-9]{10}" title="Enter exactly 10 digits" required/></label>
-            <PasswordField name="password" placeholder="Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" showRequirement onRequirementChange={setPasswordRequirementMet}/>
-            <PasswordField name="confirmPassword" placeholder="Confirm Password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" disabled={!passwordRequirementMet}/>
+            <label className="form-field-label">{role === 'travel-agency' ? 'Full Name / Agency Name' : 'Full Name'}<span className="input-wrap"><Icon name="user"/><input name="fullName" placeholder={role === 'travel-agency' ? 'Himalayan Crest Travels' : 'Full Name'} autoComplete="name" required minLength={2}/></span></label>
+            <label className="form-field-label">Email Address<span className="input-wrap"><Icon name="mail"/><input name="email" type="email" placeholder="example@email.com" autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} required/></span></label>
+            <label className="form-field-label">Phone Number<span className="input-wrap"><Icon name="phone"/><input name="phone" type="tel" inputMode="numeric" placeholder="+977 980-0000000" autoComplete="off" value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(-10))} maxLength={10} pattern="[0-9]{10}" title="Enter exactly 10 digits" required/></span></label>
+            <div className="form-field-label"><span>Password</span><PasswordField name="password" placeholder="Create a password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" showRequirement onRequirementChange={setPasswordRequirementMet}/></div>
+            <div className="form-field-label"><span>Confirm Password</span><PasswordField name="confirmPassword" placeholder="Re-enter password" visible={showPassword} onToggle={() => setShowPassword(!showPassword)} autoComplete="new-password" disabled={!passwordRequirementMet}/></div>
             <fieldset className="role-picker">
-              <legend>I am a:</legend>
-              <button type="button" className={role === 'traveler' ? 'role-option selected' : 'role-option'} onClick={() => setRole('traveler')}><Icon name="user"/>Traveler</button>
+              <legend className="sr-only">Account type</legend>
+              <button type="button" className={role === 'traveler' ? 'role-option selected' : 'role-option'} onClick={() => { setRole('traveler'); setAgencyDocument(null); }}><Icon name="user"/>Traveler</button>
               <button type="button" className={role === 'travel-agency' ? 'role-option selected' : 'role-option'} onClick={() => setRole('travel-agency')}><Icon name="building"/>Travel Agency</button>
             </fieldset>
+            {role === 'travel-agency' && <label className="form-field-label">Company Document<div className="document-upload"><span>{agencyDocument?.name || 'Upload Company Document (PDF / JPG)'}</span><b>Attach</b><input aria-label="Upload company document" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(event) => setAgencyDocument(event.target.files?.[0] || null)} required/></div></label>}
           </>}
 
           {mode === 'login' && <>
@@ -396,7 +423,7 @@ function App() {
           </>}
 
           {message && <div role="status" className={`notice ${message.kind}`}>{message.text}</div>}
-          <button className="submit-button" type="submit" disabled={busy || (mode === 'register' && !passwordRequirementMet)}>{busy ? 'Please wait…' : forgotPassword ? 'Send verification code' : mode === 'login' ? 'Log In' : 'Sign Up'} {!forgotPassword && <span aria-hidden="true">→</span>}</button>
+          <button className="submit-button" type="submit" disabled={busy || (mode === 'register' && !passwordRequirementMet)}>{busy ? 'Please wait…' : forgotPassword ? 'Send verification code' : mode === 'login' ? 'Log In' : 'Sign Up'} {!forgotPassword && !(mode === 'register' && role === 'travel-agency') && <span aria-hidden="true">→</span>}</button>
         </form>
 
         {!forgotPassword && <p className="switch-mode">{mode === 'login' ? <>Don’t have an account? <button type="button" onClick={() => { setEmail(''); setPhone(''); setMode('register'); setMessage(null); }}>Sign Up</button></> : <>Already have an account? <button type="button" onClick={() => { setEmail(''); setPhone(''); setMode('login'); setForgotPassword(false); setMessage(null); }}>Log In</button></>}</p>}
