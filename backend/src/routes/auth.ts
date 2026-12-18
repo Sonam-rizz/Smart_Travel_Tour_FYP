@@ -200,7 +200,11 @@ router.post('/verify-otp', async (req, res, next) => {
       });
       await challenge.deleteOne();
       if (role === 'travel-agency') {
-        return res.status(202).json({ agencyApprovalPending: true, message: 'Your email is verified and your company document was sent to the admin for review. We will email you after approval.' });
+        return res.status(202).json({
+          agencyApprovalPending: true,
+          message: 'Your email is verified. Your agency account will be available after admin approval.',
+          user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
+        });
       }
       return res.status(201).json({
         token: issueToken(String(user._id), role),

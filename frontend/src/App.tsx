@@ -141,7 +141,7 @@ function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const responseText = await response.text();
-      let result: { message?: string; token?: string; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string }; destination?: string; developmentCode?: string } = {};
+      let result: { message?: string; token?: string; user?: { fullName?: string; role?: string }; destination?: string; developmentCode?: string } = {};
       if (responseText.trim()) {
         try {
           result = JSON.parse(responseText) as typeof result;
@@ -172,6 +172,9 @@ function App() {
         saveSession(result.token, result.user.fullName ?? 'Traveler', !remember, result.user.role);
         setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
+        setIsAdmin(result.user.role === 'admin');
+        setIsAgency(result.user.role === 'travel-agency');
+        if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -220,6 +223,8 @@ function App() {
         saveSession(result.token, result.user.fullName ?? 'Traveler', false);
         setAccountRole('traveler');
         setUserName(result.user.fullName ?? 'Traveler');
+        setIsAdmin(result.user.role === 'admin');
+        setIsAgency(result.user.role === 'travel-agency');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -311,6 +316,9 @@ function App() {
         sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
         setAccountRole('traveler');
         setUserName('Traveler');
+        setIsAdmin(false);
+        setIsAgency(false);
+        if (window.location.pathname === '/admin') window.history.replaceState({}, '', '/');
         setScreen('home');
       }} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
         <div className="otp-content sent-content">

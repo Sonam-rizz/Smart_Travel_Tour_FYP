@@ -35,7 +35,9 @@ app.use("/api/auth", (_req, res, next) => {
   next();
 }, authRoutes);
 app.use("/api/admin", (_req, res, next) => {
-  if (mongoose.connection.readyState !== 1) return res.status(503).json({ message: "MongoDB is not connected." });
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ message: "MongoDB is not connected." });
+  }
   next();
 }, adminRoutes);
 app.use(
