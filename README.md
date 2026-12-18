@@ -30,6 +30,8 @@ The native Expo app is in `frontend/mobile/`. If your network prevents devices f
 
 Registration supports Traveler and Travel Agency accounts. Agency accounts are stored with `agencyApprovalStatus: "pending"`. Successful sign-in returns a seven-day JWT; the web UI stores it in browser storage, and the mobile app stores it with SecureStore.
 
+Verified travel agency applications appear in the web admin dashboard and the pending count refreshes every 30 seconds. Admin approval unlocks agency sign-in and sends an approval email to the agency address using the SMTP settings below. In local development without SMTP, the email is logged in the backend terminal; production requires SMTP configuration. Approved web agencies open the Agency Portal dashboard.
+
 New accounts are created only after a six-digit email OTP is verified. Both registration and password reset use the same `verify-otp` endpoint; the server determines the next action from the stored challenge. Registration verification returns a login JWT. Password-reset verification returns a short-lived bearer token for the password update. OTPs expire after ten minutes and are limited to five verification attempts; resend requests are rate limited. Passwords and OTPs are stored as hashes.
 
 For real email delivery, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `OTP_FROM_EMAIL` in `backend/.env`. For Gmail, use your Gmail address and an App Password (not your normal account password). In local development without SMTP configured, the API returns a development-only OTP to the client and logs it in the backend terminal. Production refuses to send OTPs when email delivery is not configured.

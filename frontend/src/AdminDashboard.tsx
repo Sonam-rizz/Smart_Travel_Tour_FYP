@@ -17,21 +17,24 @@ export default function AdminDashboard({ name, onLogout }: { name: string; onLog
   const [notice, setNotice] = useState('');
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
 
-  const loadAgencies = useCallback(async () => {
-    setLoading(true);
+  const loadAgencies = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const response = await fetch('/api/admin/agencies?status=all', { headers: { Authorization: `Bearer ${token()}` } });
       const result = await response.json() as { agencies?: Agency[]; message?: string };
       if (!response.ok) throw new Error(result.message || 'Could not load agency applications.');
       setAgencies(result.agencies || []);
       setSelectedId((current) => result.agencies?.some((agency) => agency._id === current) ? current : result.agencies?.[0]?._id || '');
-      setNotice('');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not connect to the admin service.');
-    } finally { setLoading(false); }
+    } finally { if (!silent) setLoading(false); }
   }, []);
 
-  useEffect(() => { void loadAgencies(); }, [loadAgencies]);
+  useEffect(() => {
+    void loadAgencies();
+    const refresh = window.setInterval(() => { void loadAgencies(true); }, 30_000);
+    return () => window.clearInterval(refresh);
+  }, [loadAgencies]);
 
   const filtered = useMemo(() => agencies.filter((agency) => (status === 'all' || agency.agencyApprovalStatus === status) && `${agency.fullName} ${agency.email} ${agency.phone}`.toLowerCase().includes(query.toLowerCase())), [agencies, query, status]);
   const selected = filtered.find((agency) => agency._id === selectedId) || filtered[0];
@@ -47,9 +50,12 @@ export default function AdminDashboard({ name, onLogout }: { name: string; onLog
       });
       const result = await response.json() as { message?: string };
       if (!response.ok) throw new Error(result.message || 'The review could not be saved.');
-      setNotice(`${selected.fullName} ${nextStatus}.`);
       await loadAgencies();
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'The review could not be saved.'); }
+      setNotice(result.message || `${selected.fullName} ${nextStatus}.`);
+    } catch (error) {
+      await loadAgencies(true);
+      setNotice(error instanceof Error ? error.message : 'The review could not be saved.');
+    }
     finally { setBusy(false); }
   }
 
