@@ -141,7 +141,7 @@ function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const responseText = await response.text();
-      let result: { message?: string; token?: string; user?: { fullName?: string; role?: string }; destination?: string; developmentCode?: string } = {};
+      let result: { message?: string; token?: string; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string }; destination?: string; developmentCode?: string } = {};
       if (responseText.trim()) {
         try {
           result = JSON.parse(responseText) as typeof result;
@@ -172,8 +172,6 @@ function App() {
         saveSession(result.token, result.user.fullName ?? 'Traveler', !remember, result.user.role);
         setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
-        setIsAdmin(result.user.role === 'admin');
-        setIsAgency(result.user.role === 'travel-agency');
         if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
         setScreen('dashboard');
       }
@@ -195,6 +193,17 @@ function App() {
     otherStorage.removeItem('smartTravelRole');
   }
 
+  function logout() {
+    ['smartTravelToken', 'smartTravelUserName', 'smartTravelRole'].forEach((key) => {
+      sessionStorage.removeItem(key);
+      localStorage.removeItem(key);
+    });
+    setAccountRole('traveler');
+    setUserName('Traveler');
+    if (window.location.pathname === '/admin') window.history.replaceState({}, '', '/');
+    setScreen('home');
+  }
+
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!/^\d{6}$/.test(otpCode)) {
@@ -207,7 +216,7 @@ function App() {
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode }),
       });
-      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string } };
+      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string } };
       if (!response.ok) throw new Error(result.message ?? 'The code could not be verified. Try again.');
       if (otpPurpose === 'password-reset') {
         if (!result.resetToken) throw new Error('The reset session could not be started. Request a new code.');
@@ -220,11 +229,10 @@ function App() {
           return;
         }
         if (!result.token || !result.user) throw new Error('The account could not be created. Please try again.');
-        saveSession(result.token, result.user.fullName ?? 'Traveler', false);
-        setAccountRole('traveler');
+        saveSession(result.token, result.user.fullName ?? 'Traveler', false, result.user.role || 'traveler');
+        setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
-        setIsAdmin(result.user.role === 'admin');
-        setIsAgency(result.user.role === 'travel-agency');
+        if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -302,25 +310,7 @@ function App() {
   const title = forgotPassword ? 'Reset Password' : mode === 'login' ? 'Welcome Back!' : 'Create Account';
   return (
     <main className="page-shell">
-      {screen === 'dashboard' ? accountRole === 'admin' ? <AdminDashboard name={userName} onLogout={() => {
-        ['smartTravelToken', 'smartTravelUserName', 'smartTravelRole'].forEach((key) => { sessionStorage.removeItem(key); localStorage.removeItem(key); });
-        setAccountRole('traveler'); setUserName('Traveler'); setScreen('home');
-      }} /> : accountRole === 'travel-agency' ? <AgencyDashboard name={userName} onLogout={() => {
-        ['smartTravelToken', 'smartTravelUserName', 'smartTravelRole'].forEach((key) => { sessionStorage.removeItem(key); localStorage.removeItem(key); });
-        setAccountRole('traveler'); setUserName('Traveler'); setScreen('home');
-      }} /> : <UserDashboard name={userName} onLogout={() => {
-        sessionStorage.removeItem('smartTravelToken');
-        sessionStorage.removeItem('smartTravelUserName');
-        localStorage.removeItem('smartTravelToken');
-        localStorage.removeItem('smartTravelUserName');
-        sessionStorage.removeItem('smartTravelRole'); localStorage.removeItem('smartTravelRole');
-        setAccountRole('traveler');
-        setUserName('Traveler');
-        setIsAdmin(false);
-        setIsAgency(false);
-        if (window.location.pathname === '/admin') window.history.replaceState({}, '', '/');
-        setScreen('home');
-      }} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
+      {screen === 'dashboard' ? accountRole === 'admin' ? <AdminDashboard name={userName} onLogout={logout} /> : accountRole === 'travel-agency' ? <AgencyDashboard name={userName} onLogout={logout} /> : <UserDashboard name={userName} onLogout={logout} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
         <div className="otp-content sent-content">
           <h1 id="otp-sent-title">{developmentCode ? 'Development code ready' : 'Code sent!'}</h1>
           {developmentCode
