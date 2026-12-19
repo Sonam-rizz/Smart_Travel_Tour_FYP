@@ -129,3 +129,30 @@
 .admin-section-title{margin-top:25px}.admin-section-title h2{font-size:17px;line-height:1.3}.admin-section-title p{font-size:11px}.admin-link-button{font-size:12px}.admin-attention-grid article{padding:17px;min-height:150px}.admin-attention-grid h3{font-size:13px}.admin-attention-grid p{font-size:11px;line-height:1.55}.admin-attention-grid article>button{font-size:11px}
 .admin-table{font-size:12px}.admin-table th{font-size:10px}.admin-table td{font-size:12px}.approval-tabs button{font-size:11px}.approval-toolbar>input{font-size:12px}.agency-list-card strong{font-size:13px}.agency-list-card>small{font-size:11px}.agency-list-card footer{font-size:10px}.detail-top h2{font-size:19px}.detail-top p{font-size:12px}.detail-info-grid small{font-size:9px}.detail-info-grid strong{font-size:12px}.review-checklist h3{font-size:13px}.review-checklist p,.review-checklist label{font-size:11px}.review-actions button{font-size:11px}.admin-notice{font-size:12px;line-height:1.5}
 @media(max-width:720px){.admin-content{padding:22px 16px 32px}.admin-heading h1{font-size:24px}.admin-stat{min-height:104px;padding:14px}.admin-attention-grid article{min-height:0}.admin-table{min-width:650px}}
+.page-shell:has(.agency-pending-page){display:block;min-height:100vh;padding:0;background:#fff}
+.agency-pending-page{min-height:100vh;display:grid;place-items:center;padding:36px 22px;background:#fff;color:#17251f;font-family:'DM Sans',Arial,sans-serif}
+.agency-pending-card{width:min(100%,420px);text-align:center}
+.agency-pending-icon{width:58px;height:58px;display:grid;place-items:center;margin:0 auto 12px;border-radius:50%;background:#fff1c5;color:#71370e}
+.agency-pending-icon svg{width:27px;height:27px}
+.agency-pending-badge{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:18px;background:#fff1c5;color:#815b06;font-size:11px;font-weight:700}
+.agency-pending-badge i{width:6px;height:6px;border-radius:50%;background:#d38b00}
+.agency-pending-card h1{margin:14px 0 5px;color:#14231d;font-size:24px;font-weight:700;line-height:1.25;letter-spacing:-.35px}
+.agency-pending-intro{max-width:380px;margin:0 auto 20px;color:#53635b;font-size:13px;line-height:1.55}
+.agency-pending-steps{display:grid;gap:13px;padding:15px;border:1px solid #d5ded8;border-radius:12px;background:#f7f8f6;text-align:left}
+.agency-pending-step{display:grid;grid-template-columns:17px minmax(0,1fr);align-items:start;gap:9px;color:#5b6b63}
+.agency-pending-step .step-icon{width:16px;height:16px;display:grid;place-items:center;border:1.5px solid #9daaa2;border-radius:50%;color:#728078;font-size:10px;font-weight:800;line-height:1}
+.agency-pending-step.complete .step-icon{border-color:#087356;color:#087356}
+.agency-pending-step.active .step-icon{border-color:#c27b00;color:#b86e00;font-size:12px}
+.agency-pending-step strong{display:block;color:#25372e;font-size:12px;font-weight:700;line-height:1.35}
+.agency-pending-step p{margin:2px 0 0;color:#65746c;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.agency-pending-step .lock-step{border:0;border-radius:0;font-size:14px}
+.agency-application-reference{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:11px 13px;border:1px solid #d5ded8;border-radius:10px;text-align:left}
+.agency-application-reference div span,.agency-application-reference div strong{display:block}
+.agency-application-reference div span{margin-bottom:2px;color:#6b7972;font-size:10px}
+.agency-application-reference div strong{color:#25372e;font-size:11px;letter-spacing:.35px}
+.agency-application-reference>span{color:#64736b;font-size:10px;text-align:right}
+.agency-pending-back{width:100%;height:44px;margin-top:18px;border:0;border-radius:24px;background:#005545;color:#fff;font:700 12px 'DM Sans',Arial,sans-serif;cursor:pointer;transition:background .15s}
+.agency-pending-back:hover{background:#004436}
+.agency-pending-support{margin:9px 0 0;color:#596960;font-size:10px;line-height:1.5}
+.agency-pending-support a{color:#005545;font-weight:700;text-decoration:none}
+@media(max-width:480px){.agency-pending-page{padding:28px 20px}.agency-pending-card h1{font-size:23px}.agency-pending-steps{gap:12px;padding:14px}}

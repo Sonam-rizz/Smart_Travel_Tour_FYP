@@ -31,6 +31,7 @@ function DashboardIcon({ name }: { name: DashboardIconName }) {
 type Role = 'traveler' | 'travel-agency';
 type OtpPurpose = 'registration' | 'password-reset';
 type IconName = 'mail' | 'lock' | 'user' | 'phone' | 'building';
+type AgencyReviewInfo = { fullName?: string; documentName?: string; applicationReference?: string; createdAt?: string };
 
 function passwordRequirementsMet(value: string) {
   return /[0-9]/.test(value) && /[^A-Za-z0-9\s]/.test(value);
@@ -56,7 +57,7 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function App() {
-  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard' | 'otp-sent' | 'verify-otp' | 'reset-password'>(() =>
+  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard' | 'otp-sent' | 'verify-otp' | 'reset-password' | 'agency-pending'>(() =>
     sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') ? 'dashboard' : 'home',
   );
   const [userName, setUserName] = useState(() =>
@@ -80,6 +81,7 @@ function App() {
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
+  const [agencyReviewInfo, setAgencyReviewInfo] = useState<AgencyReviewInfo | null>(null);
   const [activeWelcomeImage, setActiveWelcomeImage] = useState(0);
   const welcomeCarousel = useRef<HTMLDivElement>(null);
 
@@ -141,7 +143,7 @@ function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const responseText = await response.text();
-      let result: { message?: string; token?: string; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string }; destination?: string; developmentCode?: string } = {};
+      let result: { message?: string; token?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string; applicationReference?: string; createdAt?: string; companyDocument?: { name?: string } }; destination?: string; developmentCode?: string } = {};
       if (responseText.trim()) {
         try {
           result = JSON.parse(responseText) as typeof result;
@@ -154,6 +156,16 @@ function App() {
         }
       }
       if (!response.ok) {
+        if (result.agencyApprovalPending) {
+          setAgencyReviewInfo({
+            fullName: result.user?.fullName,
+            documentName: result.user?.companyDocument?.name,
+            applicationReference: result.user?.applicationReference,
+            createdAt: result.user?.createdAt,
+          });
+          setScreen('agency-pending');
+          return;
+        }
         throw new Error(result.message ?? (response.status >= 500
           ? 'The account service is unavailable. Check that the API and database are running.'
           : 'Something went wrong. Please try again.'));
@@ -216,7 +228,7 @@ function App() {
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode }),
       });
-      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string } };
+      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string; applicationReference?: string; createdAt?: string; companyDocument?: { name?: string } } };
       if (!response.ok) throw new Error(result.message ?? 'The code could not be verified. Try again.');
       if (otpPurpose === 'password-reset') {
         if (!result.resetToken) throw new Error('The reset session could not be started. Request a new code.');
@@ -224,8 +236,13 @@ function App() {
         setScreen('reset-password');
       } else {
         if (result.agencyApprovalPending) {
-          setMode('login'); setScreen('auth');
-          setMessage({ kind: 'success', text: result.message || 'Your agency application has been sent to the admin for review. We will email you after approval.' });
+          setAgencyReviewInfo({
+            fullName: result.user?.fullName,
+            documentName: result.user?.companyDocument?.name,
+            applicationReference: result.user?.applicationReference,
+            createdAt: result.user?.createdAt,
+          });
+          setScreen('agency-pending');
           return;
         }
         if (!result.token || !result.user) throw new Error('The account could not be created. Please try again.');
@@ -310,7 +327,9 @@ function App() {
   const title = forgotPassword ? 'Reset Password' : mode === 'login' ? 'Welcome Back!' : 'Create Account';
   return (
     <main className="page-shell">
-      {screen === 'dashboard' ? accountRole === 'admin' ? <AdminDashboard name={userName} onLogout={logout} /> : accountRole === 'travel-agency' ? <AgencyDashboard name={userName} onLogout={logout} /> : <UserDashboard name={userName} onLogout={logout} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
+      {screen === 'agency-pending' && agencyReviewInfo ? <AgencyPendingPage info={agencyReviewInfo} onBackToSignIn={() => {
+        setMode('login'); setForgotPassword(false); setMessage(null); setAgencyReviewInfo(null); setScreen('auth');
+      }} /> : screen === 'dashboard' ? accountRole === 'admin' ? <AdminDashboard name={userName} onLogout={logout} /> : accountRole === 'travel-agency' ? <AgencyDashboard name={userName} onLogout={logout} /> : <UserDashboard name={userName} onLogout={logout} /> : screen === 'otp-sent' ? <section className="otp-card" aria-labelledby="otp-sent-title">
         <div className="otp-content sent-content">
           <h1 id="otp-sent-title">{developmentCode ? 'Development code ready' : 'Code sent!'}</h1>
           {developmentCode
@@ -422,6 +441,31 @@ function App() {
       }
     </main>
   );
+}
+
+function AgencyPendingPage({ info, onBackToSignIn }: { info: AgencyReviewInfo; onBackToSignIn: () => void }) {
+  const submittedDate = info.createdAt && !Number.isNaN(Date.parse(info.createdAt))
+    ? new Date(info.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+    : 'Application received';
+
+  return <section className="agency-pending-page" aria-labelledby="agency-pending-title">
+    <div className="agency-pending-card">
+      <div className="agency-pending-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 3h10M7 21h10M8 4c0 4 1.4 5.6 4 8-2.6 2.4-4 4-4 8m8-16c0 4-1.4 5.6-4 8 2.6 2.4 4 4 4 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/><path d="M9 5h6l-1 4-2 2-2-2-1-4Zm0 14h6l-1-4-2-2-2 2-1 4Z" fill="currentColor"/></svg></div>
+      <span className="agency-pending-badge"><i/>Pending Admin Review</span>
+      <h1 id="agency-pending-title">Application Under Review</h1>
+      <p className="agency-pending-intro">Your email is verified and your agency application is in the review queue. You can sign in after our admin team approves your account.</p>
+
+      <div className="agency-pending-steps" aria-label="Application status">
+        <div className="agency-pending-step complete"><span className="step-icon" aria-hidden="true">✓</span><div><strong>Account &amp; document submitted</strong><p>{info.fullName || 'Agency account'} · {info.documentName || 'Company document received'}</p></div></div>
+        <div className="agency-pending-step active"><span className="step-icon" aria-hidden="true">…</span><div><strong>Admin verification in progress</strong><p>Our team is reviewing your agency details.</p></div></div>
+        <div className="agency-pending-step"><span className="step-icon lock-step" aria-hidden="true">▣</span><div><strong>Sign-in unlocks after approval</strong><p>We’ll notify you by email when your account is approved.</p></div></div>
+      </div>
+
+      <div className="agency-application-reference"><div><span>Application reference</span><strong>{info.applicationReference || 'Reference pending'}</strong></div><span>{submittedDate}</span></div>
+      <button className="agency-pending-back" type="button" onClick={onBackToSignIn}>Back to Sign In</button>
+      <p className="agency-pending-support">Need help? Contact <a href="mailto:support@smarttravelnepal.com.np">support@smarttravelnepal.com.np</a></p>
+    </div>
+  </section>;
 }
 
 function UserDashboard({ name, onLogout }: { name: string; onLogout: () => void }) {
