@@ -7,6 +7,10 @@ import { User } from '../models/User.js';
 import { notifyAdminAgencyApplication, sendOtpEmail } from '../services/email.js';
 
 const router = Router();
+
+function agencyApplicationReference(userId: unknown) {
+  return `AG-${String(userId).slice(-6).toUpperCase()}`;
+}
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const otpLifetimeMs = 10 * 60 * 1000;
 const resendDelayMs = 30 * 1000;
@@ -121,7 +125,21 @@ router.post('/login', async (req, res, next) => {
     }
 
     if (user.role === 'travel-agency' && user.agencyApprovalStatus !== 'approved') {
-      return res.status(403).json({ message: user.agencyApprovalStatus === 'rejected' ? 'Your agency application was not approved. Contact support for details.' : 'Your agency application is awaiting admin review. We will email you after a decision.' });
+      if (user.agencyApprovalStatus === 'rejected') {
+        return res.status(403).json({ message: 'Your agency application was not approved. Contact support for details.', agencyApplicationRejected: true });
+      }
+      return res.status(403).json({
+        message: 'Your agency application is awaiting admin review.',
+        agencyApprovalPending: true,
+        user: {
+          fullName: user.fullName,
+          role: user.role,
+          agencyApprovalStatus: 'pending',
+          applicationReference: agencyApplicationReference(user._id),
+          createdAt: user.createdAt,
+          companyDocument: { name: user.companyDocument?.name },
+        },
+      });
     }
 
     return res.json({
@@ -203,7 +221,16 @@ router.post('/verify-otp', async (req, res, next) => {
         return res.status(202).json({
           agencyApprovalPending: true,
           message: 'Your email is verified. Your agency account will be available after admin approval.',
-          user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
+          user: {
+            id: String(user._id),
+            fullName: user.fullName,
+            email: user.email,
+            role: user.role,
+            agencyApprovalStatus: user.agencyApprovalStatus,
+            applicationReference: agencyApplicationReference(user._id),
+            createdAt: user.createdAt,
+            companyDocument: { name: user.companyDocument?.name },
+          },
         });
       }
       return res.status(201).json({
