@@ -140,7 +140,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     setBusy(true);
     try {
       const response = await fetch(`${API_BASE}/auth/verify-otp`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), code: otpCode }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), code: otpCode, purpose: otpPurpose }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message ?? 'The code could not be verified.');
@@ -169,7 +169,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     setBusy(true);
     try {
       const response = await fetch(`${API_BASE}/auth/resend-otp`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim() }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), purpose: otpPurpose }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message ?? 'A new code could not be sent.');
