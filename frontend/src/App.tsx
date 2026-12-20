@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import AdminDashboard from './AdminDashboard';
 import AgencyDashboard from './AgencyDashboard';
-import fewaLake from '../mobile/assets/fewa.jpg';
 import front1 from '../mobile/assets/front1.jpg';
 import front2 from '../mobile/assets/front2.jpg';
 import front3 from '../mobile/assets/front3.jpg';
@@ -226,7 +225,7 @@ function App() {
     setBusy(true);
     try {
       const response = await fetch('/api/auth/verify-otp', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode, purpose: otpPurpose }),
       });
       const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string; applicationReference?: string; createdAt?: string; companyDocument?: { name?: string } } };
       if (!response.ok) throw new Error(result.message ?? 'The code could not be verified. Try again.');
@@ -264,7 +263,7 @@ function App() {
     setBusy(true);
     try {
       const response = await fetch('/api/auth/resend-otp', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, purpose: otpPurpose }),
       });
       const result = await response.json() as { message?: string; destination?: string; developmentCode?: string };
       if (!response.ok) throw new Error(result.message ?? 'A new code could not be sent.');
@@ -471,72 +470,28 @@ function AgencyPendingPage({ info, onBackToSignIn }: { info: AgencyReviewInfo; o
 function UserDashboard({ name, onLogout }: { name: string; onLogout: () => void }) {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('Home');
-  const destinations = ['Pokhara & Phewa Lake'];
-  const hasResults = destinations.some((destination) => destination.toLowerCase().includes(search.toLowerCase()));
-
-  return <section className="dashboard" aria-label="User dashboard">
-    <div className="dashboard-scroll">
-      <header className="dashboard-header">
-        <div className="user-avatar" aria-hidden="true">{name.charAt(0).toUpperCase()}</div>
-        <div className="dashboard-greeting">
-          <p className="dashboard-location"><DashboardIcon name="pin"/> Kathmandu, Nepal</p>
-          <h1>Hello, {name.split(' ')[0]}</h1>
-        </div>
-        <button className="notification-button" type="button" aria-label="Notifications"><DashboardIcon name="bell"/><i /></button>
-      </header>
-
-      <label className="destination-search">
-        <span><DashboardIcon name="search"/></span>
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search destinations..." aria-label="Search destinations" />
-        <button type="button" aria-label="Search filters"><DashboardIcon name="sliders"/></button>
-      </label>
-
-      <div className="dashboard-actions">
-        <button className="dashboard-action" type="button" onClick={() => setActiveTab('Transport')}>
-          <span className="action-symbol transport-symbol"><DashboardIcon name="bus"/></span>
-          <strong>Transportation</strong>
-          <small>Find vehicles &amp;<br/> transport services</small>
-        </button>
-        <button className="dashboard-action" type="button" onClick={() => setActiveTab('Tours')}>
-          <span className="action-symbol tour-symbol"><DashboardIcon name="hike"/></span>
-          <strong>Tour Packages</strong>
-          <small>Discover amazing tours</small>
-        </button>
-      </div>
-
-      <div className="featured-heading">
-        <h2>Featured Destination</h2>
-        <button type="button" onClick={() => { setSearch(''); setActiveTab('Tours'); }}>See all</button>
-      </div>
-
-      {hasResults ? <article className="destination-card">
-        <img src={fewaLake} alt="Boats on Phewa Lake with the Annapurna mountains" />
-        <div className="destination-details">
-          <div className="destination-title-row">
-            <div><p className="destination-category">Seasonal Pick · Kaski</p><h3>Pokhara &amp; Phewa Lake</h3></div>
-            <span className="destination-rating"><b>★</b> 4.9</span>
-          </div>
-          <p className="destination-description">3 Days • 2 Nights with Kathmandu–Pokhara tourist coach, lakeside stay, and Sarangkot sunrise.</p>
-          <div className="destination-footer">
-            <p><small>Starting from</small><strong>NPR 18,900</strong></p>
-            <button type="button" className="explore-package" onClick={() => setActiveTab('Tours')}><DashboardIcon name="compass"/> <span>Explore Package</span></button>
-          </div>
-        </div>
-      </article> : <p className="no-destinations">No destinations match “{search}”.</p>}
-      {activeTab === 'Profile' && <div className="profile-panel"><span>Signed in as {name}</span><button type="button" onClick={onLogout}>Log out</button></div>}
-    </div>
-
-    <nav className="dashboard-nav" aria-label="Dashboard navigation">
-      {[
-        { label: 'Home', icon: 'home' as const },
-        { label: 'Transport', icon: 'bus' as const },
-        { label: 'Tours', icon: 'tours' as const },
-        { label: 'Profile', icon: 'profile' as const },
-      ].map((tab) => <button key={tab.label} type="button" className={activeTab === tab.label ? 'dashboard-tab active' : 'dashboard-tab'} onClick={() => setActiveTab(tab.label)} aria-current={activeTab === tab.label ? 'page' : undefined}>
-        <span><DashboardIcon name={tab.icon}/></span>{tab.label}
-      </button>)}
-    </nav>
-  </section>;
+  const [listings, setListings] = useState<Array<{ _id: string; title: string; type: 'Tour package' | 'Transportation'; description: string; price: number; agencyId?: { fullName?: string } }>>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    fetch('/api/listings').then(async (response) => {
+      const result = await response.json() as { listings?: Array<{ _id: string; title: string; type: 'Tour package' | 'Transportation'; description: string; price: number; agencyId?: { fullName?: string } }> };
+      if (!response.ok) throw new Error('Could not load available services.');
+      if (active) setListings(result.listings || []);
+    }).catch(() => { if (active) setListings([]); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  const visibleListings = listings.filter((listing) => {
+    const categoryMatches = activeTab === 'Transport' ? listing.type === 'Transportation' : activeTab === 'Tours' ? listing.type === 'Tour package' : true;
+    return categoryMatches && `${listing.title} ${listing.description} ${listing.agencyId?.fullName || ''}`.toLowerCase().includes(search.toLowerCase());
+  });
+  return <section className="dashboard" aria-label="User dashboard"><div className="dashboard-scroll">
+    <header className="dashboard-header"><div className="user-avatar" aria-hidden="true">{name.charAt(0).toUpperCase()}</div><div className="dashboard-greeting"><p className="dashboard-location"><DashboardIcon name="pin"/> Kathmandu, Nepal</p><h1>Hello, {name.split(' ')[0]}</h1></div><button className="notification-button" type="button" aria-label="Notifications"><DashboardIcon name="bell"/><i /></button></header>
+    <label className="destination-search"><span><DashboardIcon name="search"/></span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search packages and routes..." aria-label="Search services" /><button type="button" aria-label="Search filters"><DashboardIcon name="sliders"/></button></label>
+    <div className="dashboard-actions"><button className="dashboard-action" type="button" onClick={() => setActiveTab('Transport')}><span className="action-symbol transport-symbol"><DashboardIcon name="bus"/></span><strong>Transportation</strong><small>Find vehicles &amp; transport services</small></button><button className="dashboard-action" type="button" onClick={() => setActiveTab('Tours')}><span className="action-symbol tour-symbol"><DashboardIcon name="hike"/></span><strong>Tour Packages</strong><small>Discover agency listings</small></button></div>
+    <div className="featured-heading"><h2>{activeTab === 'Transport' ? 'Available transportation' : activeTab === 'Tours' ? 'Available tour packages' : 'Available services'}</h2><span className="user-listing-count">{visibleListings.length}</span></div>
+    {activeTab === 'Profile' ? <div className="profile-panel"><span>Signed in as {name}</span><button type="button" onClick={onLogout}>Log out</button></div> : loading ? <p className="no-destinations">Loading services…</p> : visibleListings.length ? <div className="user-listing-grid">{visibleListings.map((listing) => <article className="user-service-card" key={listing._id}><div className="user-service-type">{listing.type}</div><h3>{listing.title}</h3>{listing.description && <p>{listing.description}</p>}<div className="user-service-footer"><span><small>Provided by</small><strong>{listing.agencyId?.fullName || 'Travel agency'}</strong></span><b>NPR {listing.price.toLocaleString('en-IN')}</b></div></article>)}</div> : <div className="user-empty-services"><span className="user-empty-icon">⌕</span><h3>{search ? 'No matching services' : 'No services available yet'}</h3><p>{search ? 'Try a different search or clear the search field.' : 'Travel packages and transportation services published by verified agencies will appear here.'}</p>{search && <button type="button" onClick={() => setSearch('')}>Clear search</button>}</div>}
+  </div><nav className="dashboard-nav" aria-label="Dashboard navigation">{[{ label: 'Home', icon: 'home' as const }, { label: 'Transport', icon: 'bus' as const }, { label: 'Tours', icon: 'tours' as const }, { label: 'Profile', icon: 'profile' as const }].map((tab) => <button key={tab.label} type="button" className={activeTab === tab.label ? 'dashboard-tab active' : 'dashboard-tab'} onClick={() => setActiveTab(tab.label)} aria-current={activeTab === tab.label ? 'page' : undefined}><span><DashboardIcon name={tab.icon}/></span>{tab.label}</button>)}</nav></section>;
 }
 
 function PasswordField({ name, placeholder, visible, onToggle, autoComplete, showRequirement = false, onRequirementChange, disabled = false }: { name: string; placeholder: string; visible: boolean; onToggle: () => void; autoComplete: string; showRequirement?: boolean; onRequirementChange?: (met: boolean) => void; disabled?: boolean }) {

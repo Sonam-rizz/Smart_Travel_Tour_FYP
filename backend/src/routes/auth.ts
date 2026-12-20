@@ -88,8 +88,8 @@ async function createAndSendOtp({
   }
 }
 
-async function verifyOtp(email: string, code: string) {
-  const challenge = await OtpChallenge.findOne({ email }).sort({ requestedAt: -1 });
+async function verifyOtp(email: string, code: string, purpose: OtpPurpose) {
+  const challenge = await OtpChallenge.findOne({ email, purpose });
   if (!challenge || challenge.expiresAt.getTime() <= Date.now()) {
     throw new Error('That code has expired. Request a new one and try again.');
   }
@@ -194,9 +194,11 @@ router.post('/verify-otp', async (req, res, next) => {
   try {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const code = typeof req.body.code === 'string' ? req.body.code.replace(/\s/g, '') : '';
-    if (!emailPattern.test(email) || !/^\d{6}$/.test(code)) return res.status(400).json({ message: 'Enter the email address and six-digit code.' });
-    const challenge = await verifyOtp(email, code);
-    if (challenge.registration) {
+    const purpose = req.body.purpose === 'password-reset' ? 'password-reset' : req.body.purpose === 'registration' ? 'registration' : null;
+    if (!emailPattern.test(email) || !/^\d{6}$/.test(code) || !purpose) return res.status(400).json({ message: 'Enter the email address, six-digit code, and request type.' });
+    const challenge = await verifyOtp(email, code, purpose);
+    if (challenge.purpose === 'registration') {
+      if (!challenge.registration) return res.status(400).json({ message: 'This registration request is incomplete. Start again.' });
       if (await User.exists({ email })) {
         await challenge.deleteOne();
         return res.status(409).json({ message: 'An account with that email already exists.' });
@@ -238,7 +240,7 @@ router.post('/verify-otp', async (req, res, next) => {
         user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
       });
     }
-    if (!challenge.userId) return res.status(400).json({ message: 'This code request is no longer valid. Start again.' });
+    if (challenge.purpose !== 'password-reset' || !challenge.userId) return res.status(400).json({ message: 'This password reset request is no longer valid. Request a new code.' });
     const resetToken = jwt.sign({ sub: String(challenge.userId), purpose: 'password-reset' }, jwtSecret(), { expiresIn: '10m' });
     await challenge.deleteOne();
     return res.json({ resetToken });
@@ -298,15 +300,18 @@ router.post('/resend-otp', async (req, res, next) => {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     if (!emailPattern.test(email)) return res.status(400).json({ message: 'Enter a valid email address.' });
 
-    const previous = await OtpChallenge.findOne({ email }).sort({ requestedAt: -1 });
+    const requestedPurpose = req.body.purpose === 'password-reset' ? 'password-reset' : req.body.purpose === 'registration' ? 'registration' : null;
+    if (!requestedPurpose) return res.status(400).json({ message: 'Start a new code request and try again.' });
+    const previous = await OtpChallenge.findOne({ email, purpose: requestedPurpose });
     if (!previous) return res.status(400).json({ message: 'This code request expired. Start again.' });
     let result: Awaited<ReturnType<typeof createAndSendOtp>>;
-    if (previous.registration) {
-      result = await createAndSendOtp({ email, purpose: previous.purpose, registration: previous.registration });
+    if (previous.purpose === 'registration') {
+      if (!previous.registration) return res.status(400).json({ message: 'This registration request is incomplete. Start again.' });
+      result = await createAndSendOtp({ email, purpose: 'registration', registration: previous.registration });
     } else {
       const user = await User.findOne({ email });
       if (!user) return res.json({ message: 'If an account exists for that email, a verification code has been sent.' });
-      result = await createAndSendOtp({ email, purpose: previous.purpose, userId: String(user._id) });
+      result = await createAndSendOtp({ email, purpose: 'password-reset', userId: String(user._id) });
     }
     return res.json({
       message: 'A new verification code has been sent.',

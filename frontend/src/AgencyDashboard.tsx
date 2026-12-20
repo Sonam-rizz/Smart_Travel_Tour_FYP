@@ -1,6 +1,68 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+
+type Listing = { _id: string; title: string; type: 'Tour package' | 'Transportation'; description: string; price: number; active: boolean };
+type Notice = { kind: 'error' | 'success'; text: string };
+const token = () => sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') || '';
+const money = (value: number) => value.toLocaleString('en-IN');
 
 export default function AgencyDashboard({ name, onLogout }: { name: string; onLogout: () => void }) {
   const [tab, setTab] = useState('Dashboard');
-  return <main className="agency-portal"><aside><div className="agency-portal-brand"><b>▲</b><span><strong>Smart Travel</strong><small>Agency Portal</small></span></div><nav>{['Dashboard', 'Trip Requests', 'Packages & Routes', 'Bookings & eSewa', 'Verification & Docs'].map((item) => <button className={tab === item ? 'selected' : ''} key={item} onClick={() => setTab(item)}>{item}{item === 'Trip Requests' && <b>3</b>}</button>)}</nav><footer><span>{name.slice(0, 2).toUpperCase()}</span><div><strong>{name}</strong><small>Travel Agency</small></div><button onClick={onLogout}>Log out</button></footer></aside><section><header><div><h1>Agency Control Center</h1><p>Respond to custom trip requests, manage listings, and track eSewa bookings.</p></div><b>✓ Verified Agency</b></header><div className="agency-portal-stats"><article><small>Open Trip Requests</small><strong>3</strong><span>Awaiting quote</span></article><article><small>Active Listings</small><strong>10</strong><span>6 tours · 4 routes</span></article><article><small>Confirmed Bookings</small><strong>28</strong><span>+6 this week</span></article><article><small>Net eSewa Payouts</small><strong>NPR 709,800</strong><span>Settled this month</span></article></div><div className="agency-portal-grid"><article className="portal-card"><header><strong>Custom Trip Requests</strong><small>Live queue</small></header>{[['REQ-304 · Tour Package', 'Langtang Valley 6D Custom Trek', 'Aarav Shrestha · 2 travelers · 20–25 Dec 2026'], ['REQ-303 · Transportation', 'Kathmandu–Pokhara–Jomsom 4WD', 'Maya Gurung · 5 travelers · 22–26 Dec 2026'], ['REQ-302 · Tour Package', 'Annapurna Base Camp 7D Group', 'Suman Rai · 4 travelers · 28 Dec 2026']].map(([id, title, detail]) => <div className="portal-request" key={id}><small>{id}</small><strong>{title}</strong><span>{detail}</span></div>)}</article><article className="portal-card quote-card"><small>REQ-304 · TOUR PACKAGE</small><h2>Langtang Valley 6D Custom Trek</h2><p className="quote-description">Private 4WD from Kathmandu to Syabrubesi, licensed English-speaking guide, and twin-room teahouse stays.</p><label>Quoted Total (NPR)<input defaultValue="94,000"/></label><label>Assigned Guide / Vehicle<input defaultValue="Guide Pemba Sherpa · Scorpio 4WD"/></label><label>Itinerary &amp; Inclusion Notes<textarea defaultValue="Includes national park permits, TIMS card, private pickup and drop-off, and daily meals."/></label><button type="button" onClick={() => window.alert('Proposal sent to traveler.')}>➤ Send Proposal</button></article></div><div className="agency-portal-grid portal-tables"><article className="portal-card"><header><strong>Your Active Listings</strong><small>Packages &amp; Transport</small></header><p>Langtang Valley 6D Package <b>NPR 48,500</b></p><p>Annapurna Poon Hill 4D <b>NPR 32,500</b></p><p>Kathmandu–Syabrubesi 4WD <b>NPR 18,000</b></p></article><article className="portal-card"><header><strong>Recent eSewa Bookings</strong><small>Verified payouts</small></header><p>Nabin Thapa · Poon Hill 4D <b>Verified</b></p><p>Elena Karki · Mustang 7D <b>Verified</b></p><p>Maya Gurung · 4WD Transfer <b>Pending</b></p></article></div></section></main>;
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [title, setTitle] = useState('');
+  const [type, setType] = useState<Listing['type']>('Tour package');
+  const [price, setPrice] = useState('');
+  const [description, setDescription] = useState('');
+  const activeListings = useMemo(() => listings.filter((listing) => listing.active), [listings]);
+
+  const refresh = useCallback(async () => {
+    try {
+      const response = await fetch('/api/listings/mine', { headers: { Authorization: `Bearer ${token()}` } });
+      const result = await response.json() as { listings?: Listing[]; message?: string };
+      if (!response.ok) throw new Error(result.message || 'Could not load your listings.');
+      setListings(result.listings || []);
+    } catch (error) { setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Could not load your listings.' }); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  async function addListing(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setNotice(null);
+    try {
+      const response = await fetch('/api/listings', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` }, body: JSON.stringify({ title, type, price, description }) });
+      const result = await response.json() as { listing?: Listing; message?: string };
+      if (!response.ok || !result.listing) throw new Error(result.message || 'Could not save this listing.');
+      setListings((current) => [result.listing!, ...current]); setTitle(''); setPrice(''); setDescription(''); setShowAdd(false);
+      setNotice({ kind: 'success', text: 'Listing saved and published to the user dashboard.' });
+    } catch (error) { setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Could not save this listing.' }); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleListing(listing: Listing) {
+    setBusy(true); setNotice(null);
+    try {
+      const response = await fetch(`/api/listings/${listing._id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` }, body: JSON.stringify({ active: !listing.active }) });
+      const result = await response.json() as { listing?: Listing; message?: string };
+      if (!response.ok || !result.listing) throw new Error(result.message || 'Could not update this listing.');
+      setListings((current) => current.map((item) => item._id === listing._id ? result.listing! : item));
+      setNotice({ kind: 'success', text: result.listing.active ? 'Listing is visible on the user dashboard.' : 'Listing is hidden from the user dashboard.' });
+    } catch (error) { setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Could not update this listing.' }); }
+    finally { setBusy(false); }
+  }
+
+  const nav = ['Dashboard', 'Trip Requests', 'Packages & Routes', 'Bookings & eSewa', 'Verification & Docs'];
+  return <main className="agency-portal">
+    <aside className="agency-sidebar"><div className="agency-portal-brand"><b>▲</b><span><strong>Smart Travel</strong><small>Agency Portal</small></span></div><nav aria-label="Agency sections">{nav.map((item) => <button className={tab === item ? 'selected' : ''} key={item} onClick={() => { setTab(item); setNotice(null); }}>{item}{item === 'Trip Requests' && <b>0</b>}</button>)}</nav><footer><span>{name.slice(0, 2).toUpperCase()}</span><div><strong>{name}</strong><small>Travel Agency</small></div><button onClick={onLogout}>Log out</button></footer></aside>
+    <section className="agency-main"><header className="agency-heading"><div><div className="agency-eyebrow">AGENCY WORKSPACE</div><h1>{tab === 'Dashboard' ? 'Agency Control Center' : tab}</h1><p>Manage your listings and share them with travelers.</p></div><b className="agency-verified">✓ Verified agency</b></header>
+      {notice && <div className={`agency-notice ${notice.kind}`} role="status">{notice.text}</div>}
+      {tab === 'Dashboard' && <><div className="agency-stat-grid"><article><small>Open trip requests</small><strong>0</strong><span>No requests yet</span></article><article><small>Active listings</small><strong>{activeListings.length}</strong><span>Published services</span></article><article><small>Confirmed bookings</small><strong>0</strong><span>No bookings yet</span></article><article><small>Net eSewa payouts</small><strong>NPR 0</strong><span>No payouts yet</span></article></div><div className="agency-content-grid agency-lower-grid"><article className="agency-panel"><div className="agency-panel-heading"><div><h2>Your active listings</h2><p>Services currently shown to travelers</p></div><button className="agency-text-button" onClick={() => setTab('Packages & Routes')}>Manage listings →</button></div>{loading ? <p className="agency-empty">Loading listings…</p> : activeListings.length ? activeListings.map((item) => <div className="agency-row" key={item._id}><span>{item.title}<small>{item.type}</small></span><b>NPR {money(item.price)}</b></div>) : <p className="agency-empty">No listings yet. Add a package or route to show it to travelers.</p>}</article><article className="agency-panel"><div className="agency-panel-heading"><div><h2>Recent bookings</h2><p>Bookings appear here after travelers book a listing.</p></div><button className="agency-text-button" onClick={() => setTab('Bookings & eSewa')}>View bookings →</button></div><p className="agency-empty">No bookings yet.</p></article></div></>}
+      {tab === 'Trip Requests' && <article className="agency-panel agency-full-panel"><div className="agency-panel-heading"><div><h2>Trip requests</h2><p>Traveler requests will appear here when submitted.</p></div><span>0 open</span></div><p className="agency-empty">There are no trip requests yet.</p></article>}
+      {tab === 'Packages & Routes' && <article className="agency-panel agency-full-panel"><div className="agency-panel-heading"><div><h2>Packages and routes</h2><p>Only listings you add and keep active are shown on the user dashboard.</p></div><button className="agency-primary" onClick={() => setShowAdd(!showAdd)}>{showAdd ? 'Cancel' : '+ Add listing'}</button></div>{showAdd && <form className="agency-add-form agency-add-form-wide" onSubmit={addListing}><label>Service name<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Everest View Trek 5D" minLength={3} maxLength={120} required /></label><label>Type<select value={type} onChange={(e) => setType(e.target.value as Listing['type'])}><option>Tour package</option><option>Transportation</option></select></label><label>Price (NPR)<input type="number" min="1" step="1" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="45000" required /></label><label className="agency-description-field">Description<textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} placeholder="Describe the service, itinerary, or inclusions." /></label><button className="agency-primary" disabled={busy}>{busy ? 'Saving…' : 'Save and publish'}</button></form>}{loading ? <p className="agency-empty">Loading listings…</p> : listings.length === 0 ? <div className="agency-empty-state"><strong>No packages or routes yet</strong><span>Add your first service. It will appear in the user dashboard as soon as it is saved.</span></div> : <div className="agency-table-wrap"><table className="agency-table"><thead><tr><th>Service</th><th>Type</th><th>Price</th><th>Status</th><th></th></tr></thead><tbody>{listings.map((listing) => <tr key={listing._id}><td>{listing.title}{listing.description && <small className="agency-table-description">{listing.description}</small>}</td><td>{listing.type}</td><td>NPR {money(listing.price)}</td><td><span className={`agency-status ${listing.active ? 'verified' : 'pending'}`}>{listing.active ? 'Published' : 'Hidden'}</span></td><td><button className="agency-text-button" disabled={busy} onClick={() => void toggleListing(listing)}>{listing.active ? 'Hide' : 'Publish'}</button></td></tr>)}</tbody></table></div>}</article>}
+      {tab === 'Bookings & eSewa' && <article className="agency-panel agency-full-panel"><div className="agency-panel-heading"><div><h2>Bookings and eSewa</h2><p>Booking and payment records will appear here when travelers book your services.</p></div></div><p className="agency-empty">No bookings or payments yet.</p></article>}
+      {tab === 'Verification & Docs' && <article className="agency-panel agency-full-panel"><div className="agency-panel-heading"><div><h2>Agency verification</h2><p>Your account verification status</p></div><span className="agency-status verified">Verified</span></div><div className="agency-verification"><div className="agency-check">✓</div><div><strong>{name}</strong><p>Your agency account is approved and can publish services.</p></div></div></article>}
+    </section>
+  </main>;
 }
