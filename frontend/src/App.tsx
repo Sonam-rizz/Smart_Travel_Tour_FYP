@@ -56,9 +56,12 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function App() {
-  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard' | 'otp-sent' | 'verify-otp' | 'reset-password' | 'agency-pending'>(() =>
-    sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') ? 'dashboard' : 'home',
-  );
+  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard' | 'otp-sent' | 'verify-otp' | 'reset-password' | 'agency-pending'>(() => {
+    const path = window.location.pathname;
+    if (path === '/login' || path === '/signup') return 'auth';
+    if (path === '/admin' || path === '/dashboard') return 'dashboard';
+    return sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') ? 'dashboard' : 'home';
+  });
   const [userName, setUserName] = useState(() =>
     sessionStorage.getItem('smartTravelUserName') || localStorage.getItem('smartTravelUserName') || 'Sonam',
   );
@@ -83,6 +86,43 @@ function App() {
   const [agencyReviewInfo, setAgencyReviewInfo] = useState<AgencyReviewInfo | null>(null);
   const [activeWelcomeImage, setActiveWelcomeImage] = useState(0);
   const welcomeCarousel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncRoute = () => {
+      const path = window.location.pathname;
+      if (path === '/login' || path === '/signup') {
+        setMode(path === '/signup' ? 'register' : 'login');
+        setForgotPassword(false);
+        setScreen('auth');
+      } else if (path === '/admin' || path === '/dashboard') {
+        const token = sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken');
+        const savedRole = sessionStorage.getItem('smartTravelRole') || localStorage.getItem('smartTravelRole') || 'traveler';
+        if (token && (path !== '/admin' || savedRole === 'admin')) setScreen('dashboard');
+        else {
+          window.history.replaceState({}, '', '/login');
+          setMode('login');
+          setForgotPassword(false);
+          setScreen('auth');
+        }
+      } else {
+        setScreen(sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') ? 'dashboard' : 'home');
+      }
+    };
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
+  }, []);
+
+  useEffect(() => {
+    const path = window.location.pathname;
+    const token = sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken');
+    const savedRole = sessionStorage.getItem('smartTravelRole') || localStorage.getItem('smartTravelRole') || 'traveler';
+    if ((path === '/admin' && (!token || savedRole !== 'admin')) || (path === '/dashboard' && !token)) {
+      window.history.replaceState({}, '', '/login');
+      setMode('login');
+      setForgotPassword(false);
+      setScreen('auth');
+    }
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -183,7 +223,7 @@ function App() {
         saveSession(result.token, result.user.fullName ?? 'Traveler', !remember, result.user.role);
         setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
-        if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
+        window.history.replaceState({}, '', result.user.role === 'admin' ? '/admin' : '/dashboard');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -211,7 +251,7 @@ function App() {
     });
     setAccountRole('traveler');
     setUserName('Traveler');
-    if (window.location.pathname === '/admin') window.history.replaceState({}, '', '/');
+    window.history.replaceState({}, '', '/');
     setScreen('home');
   }
 
@@ -248,7 +288,7 @@ function App() {
         saveSession(result.token, result.user.fullName ?? 'Traveler', false, result.user.role || 'traveler');
         setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
-        if (result.user.role === 'admin') window.history.replaceState({}, '', '/admin');
+        window.history.replaceState({}, '', result.user.role === 'admin' ? '/admin' : '/dashboard');
         setScreen('dashboard');
       }
     } catch (error) {
@@ -395,12 +435,12 @@ function App() {
           {welcomeImages.map((_, index) => <button key={index} type="button" className={index === activeWelcomeImage ? 'active' : ''} aria-label={`Show photo ${index + 1}`} aria-current={index === activeWelcomeImage ? 'true' : undefined} onClick={() => welcomeCarousel.current?.children[index]?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' })}/>) }
         </div>
         <div className="welcome-actions">
-          <button className="submit-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('login'); setMessage(null); setScreen('auth'); }}>Login</button>
-          <button className="outline-button" type="button" onClick={() => { setEmail(''); setPhone(''); setForgotPassword(false); setMode('register'); setMessage(null); setScreen('auth'); }}>Sign up</button>
+          <button className="submit-button" type="button" onClick={() => { window.history.pushState({}, '', '/login'); setEmail(''); setPhone(''); setForgotPassword(false); setMode('login'); setMessage(null); setScreen('auth'); }}>Login</button>
+          <button className="outline-button" type="button" onClick={() => { window.history.pushState({}, '', '/signup'); setEmail(''); setPhone(''); setForgotPassword(false); setMode('register'); setMessage(null); setScreen('auth'); }}>Sign up</button>
         </div>
       </section> :
       <section className="auth-card" aria-labelledby="form-title">
-        <button className="back-button" type="button" onClick={() => { setScreen('home'); setForgotPassword(false); setMessage(null); }} aria-label="Back to welcome page">←</button>
+        <button className="back-button" type="button" onClick={() => { window.history.pushState({}, '', '/'); setScreen('home'); setForgotPassword(false); setMessage(null); }} aria-label="Back to welcome page">←</button>
         <div className="intro">
           <h1 id="form-title">{title}</h1>
           <p>{forgotPassword ? 'We’ll send a verification code to your email' : mode === 'login' ? 'Log in to continue your journey' : role === 'travel-agency' ? 'Register your travel agency for verification' : 'Start planning your next trip'}</p>
