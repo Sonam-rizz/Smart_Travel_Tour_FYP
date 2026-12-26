@@ -40,11 +40,13 @@ router.post('/', requireAgency, async (req: AgencyRequest, res, next) => {
     const type = req.body.type;
     const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
     const price = Number(req.body.price);
+    const image = typeof req.body.image === 'string' ? req.body.image : '';
     if (title.length < 3 || title.length > 120) return res.status(400).json({ message: 'Enter a service name between 3 and 120 characters.' });
     if (type !== 'Tour package' && type !== 'Transportation') return res.status(400).json({ message: 'Choose a tour package or transportation service.' });
     if (!Number.isSafeInteger(price) || price < 1) return res.status(400).json({ message: 'Enter a valid price in NPR.' });
     if (description.length > 2000) return res.status(400).json({ message: 'Description must be 2,000 characters or fewer.' });
-    const listing = await AgencyListing.create({ agencyId: req.agencyId, title, type, description, price });
+    if (image && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length > 2_100_000)) return res.status(400).json({ message: 'Choose a JPG, PNG, or WebP image under 1.5 MB.' });
+    const listing = await AgencyListing.create({ agencyId: req.agencyId, title, type, description, price, image });
     return res.status(201).json({ listing });
   } catch (error) { return next(error); }
 });
