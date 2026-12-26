@@ -6,6 +6,7 @@ export type AgencyListingDocument = {
   type: 'Tour package' | 'Transportation';
   description: string;
   price: number;
+  image?: string;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -17,6 +18,7 @@ const agencyListingSchema = new Schema<AgencyListingDocument>({
   type: { type: String, enum: ['Tour package', 'Transportation'], required: true },
   description: { type: String, trim: true, maxlength: 2000, default: '' },
   price: { type: Number, required: true, min: 1 },
+  image: { type: String, default: '' },
   active: { type: Boolean, default: true },
 }, { timestamps: true, versionKey: false });
 
