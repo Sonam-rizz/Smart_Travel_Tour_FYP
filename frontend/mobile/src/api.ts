@@ -10,6 +10,15 @@ export type Listing = {
   description: string;
   price: number;
   image?: string;
+  route?: string;
+  duration?: string;
+  availableSeats?: number;
+  tags?: string[];
+  includedServices?: string[];
+  itinerary?: string;
+  tripType?: string;
+  vehicleType?: string;
+  vehiclePlateDriver?: string;
   active: boolean;
   agencyId?: { fullName?: string };
 };
