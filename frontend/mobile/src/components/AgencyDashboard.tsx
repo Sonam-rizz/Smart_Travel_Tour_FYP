@@ -1,3 +1,5 @@
+import { summary } from '../tripRequests';
+import { watchRequests, type Inbox } from '../tripRequests';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -9,6 +11,9 @@ import { API_BASE, type Listing } from '../api';
 type ListingType = Listing['type'];
 
 export default function AgencyDashboard() {
+  const [expanded, setExpanded] = useState(false);
+  const [inbox, setInbox] = useState<Inbox>();
+  useEffect(() => watchRequests(API_BASE, () => SecureStore.getItemAsync('smartTravelToken'), setInbox), [expanded]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -89,6 +94,20 @@ export default function AgencyDashboard() {
 
   return <View style={styles.page}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.eyebrow}>AGENCY WORKSPACE</Text><Text style={styles.title}>Your packages & services</Text><Text style={styles.subtitle}>List what your agency offers. Published services appear in traveler search.</Text>
+    <Pressable style={styles.form} onPress={() => setExpanded(!expanded)} accessibilityState={{expanded}}>
+      <Text style={styles.formTitle}>Trip Requests ({inbox?.requests.length ?? '…'})</Text>
+      <Text style={styles.toggleText}>{expanded ? 'Hide requests' : 'View traveler itineraries'}</Text>
+    </Pressable>
+    {expanded && <>
+      {(!inbox || inbox.message || !inbox.requests.length) && <Text style={styles.muted}>{inbox?.message || (inbox ? 'No requests yet' : 'Loading…')}</Text>}
+      {inbox?.requests.map(item => <View key={item._id} style={styles.card}>
+        <Text style={styles.cardTitle}>{item.title}</Text>
+        <Text style={styles.muted}>{item.traveler?.fullName || 'Traveler'} · {item.service ? summary(item) : item.date}</Text>
+        <Text style={styles.price}>NPR {item.budget.toLocaleString('en-IN')}</Text>
+        {item.stops.map((stop,i) => <Text key={i} style={styles.muted}>{i+1}. {stop.title} {stop.note}</Text>)}
+        {!!item.preferences.length && <Text style={styles.label}>{item.preferences.join(' · ')}</Text>}
+      </View>)}
+    </>}
     <View style={styles.stats}><View style={styles.stat}><Text style={styles.statLabel}>Published services</Text><Text style={styles.statValue}>{activeCount}</Text></View><View style={styles.stat}><Text style={styles.statLabel}>Total listings</Text><Text style={styles.statValue}>{listings.length}</Text></View></View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}{success ? <Text accessibilityRole="status" style={styles.success}>{success}</Text> : null}
     <Pressable style={styles.primary} onPress={() => { setShowForm((value) => !value); setError(''); setSuccess(''); }}><Text style={styles.primaryText}>{showForm ? 'Cancel' : '+ Add a package or service'}</Text></Pressable>
