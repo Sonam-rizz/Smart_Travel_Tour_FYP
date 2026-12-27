@@ -1,7 +1,12 @@
 import { addStop, preferences, type Plan } from './itinerary';
 
+export type Proposal = {agency:string; total:number; assignment:string; inclusions:string};
 export type TripRequest = Pick<Plan, 'title' | 'date' | 'stops'> & {
   _id: string;
+  revision?: number;
+  createdAt: string;
+  proposal?: Proposal;
+  proposals?: Proposal[];
   traveler?: {fullName: string};
   budget: number;
   service?: string;
@@ -45,7 +50,7 @@ export function watchRequests(base: string, token: Token, update: (inbox: Inbox)
     } catch (error) {
       if (active) update({requests:[], message:error instanceof Error ? error.message : 'Unable to load requests.'});
     }
-    if (active) timer = setTimeout(refresh, 30000);
+    if (active) timer = setTimeout(refresh, 15000);
   }
   void refresh();
   return () => {active = false; clearTimeout(timer);};
@@ -72,4 +77,32 @@ export async function saveQuick(base: string, token: Token, form: typeof blankRe
 export function summary(item: TripRequest) {
   return item.service ? item.travelers + (item.travelers === 1 ? ' traveler' : ' travelers') + ' · ' + item.service
     : [item.date, ...item.stops.map(stop => stop.title), ...item.preferences].join(' · ');
+}
+
+export const filters = ['All Requests', 'Needs Proposal', 'Proposal Sent'];
+export const types = ['All Services', 'Tour Package', 'Transportation'];
+export const code = (item:TripRequest) => 'REQ-' + item._id.slice(-6).toUpperCase();
+export const serviceName = (item:TripRequest) => item.service === services[2] ? types[2] : item.service === services[0] ? 'Tour + 4WD' : types[1];
+export const travelerInfo = (item:TripRequest) => [item.traveler?.fullName || 'Traveler',
+  item.travelers && item.travelers + (item.travelers === 1 ? ' traveler' : ' travelers'),item.date].filter(Boolean).join(' · ');
+export function queue(items:TripRequest[], filter:number, type:string, selected:string) {
+  const open = items.filter(item=>!item.proposal).length;
+  const visible = items.filter(item=>(!filter || (item.proposal ? 2 : 1) === filter)
+    && (type===types[0] || item.service===services[0] || serviceName(item)===type));
+  return {counts:[items.length,open,items.length-open],visible,current:visible.find(item=>item._id===selected) || visible[0]};
+}
+
+export function proposalDraft(item:TripRequest) {
+  return {total:String(item.proposal?.total || ''),assignment:item.proposal?.assignment || '',inclusions:item.proposal?.inclusions || ''};
+}
+
+export async function respond(base:string,token:Token,item:TripRequest,draft:ReturnType<typeof proposalDraft>,declined:boolean) {
+  if (!declined && !/^\d+(,\d{3})*$/.test(draft.total.trim())) throw new Error('Enter the quote in whole NPR.');
+  await request(base,token,JSON.stringify({...draft,total:Number(draft.total.replace(/,/g,'')),declined,revision:item.revision || 0}),
+    '/' + item._id + '/response');
+}
+
+export function submittedAt(item: TripRequest) {
+  const date = new Date(item.createdAt);
+  return Number.isFinite(date.valueOf()) ? date.toLocaleString('en-GB') : 'Date unavailable';
 }

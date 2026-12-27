@@ -1,4 +1,4 @@
-import { summary } from '../mobile/src/tripRequests';
+import AgencyRequests from './AgencyRequests';
 import { watchRequests, type Inbox } from '../mobile/src/tripRequests';
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 
@@ -34,8 +34,9 @@ const money = (value: number) => value.toLocaleString('en-IN');
 
 export default function AgencyDashboard({ name, onLogout }: { name: string; onLogout: () => void }) {
   const [tab, setTab] = useState('Dashboard');
+  const [version, refreshInbox] = useState(0);
   const [inbox, setInbox] = useState<Inbox>();
-  useEffect(() => watchRequests('/api', token, setInbox), [tab]);
+  useEffect(() => watchRequests('/api', token, setInbox), [tab,version]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -133,7 +134,7 @@ export default function AgencyDashboard({ name, onLogout }: { name: string; onLo
 
   const nav = ['Dashboard', 'Trip Requests', 'Packages & Routes', 'Bookings & eSewa', 'Trips & Feedback', 'Agency Profile'];
   return <main className="agency-portal agency-reference-layout">
-    <aside className="agency-sidebar"><div className="agency-portal-brand"><b>⌂</b><span><strong>Smart Travel</strong><small>Agency Portal</small></span></div><nav aria-label="Agency sections">{nav.map((item) => <button className={tab === item ? 'selected' : ''} key={item} onClick={() => { setTab(item); setScreen('list'); setNotice(null); }}>{item === 'Dashboard' ? '▦' : item === 'Trip Requests' ? '▤' : item === 'Packages & Routes' ? '▣' : item === 'Bookings & eSewa' ? '▱' : item === 'Trips & Feedback' ? '♧' : '♢'}<span>{item}</span>{item === 'Trip Requests' && <b>0</b>}</button>)}</nav><footer><span>{name.slice(0, 2).toUpperCase()}</span><div><strong>{name}</strong><small>Travel Agency</small></div><button onClick={onLogout}>Log out</button></footer></aside>
+    <aside className="agency-sidebar"><div className="agency-portal-brand"><b>⌂</b><span><strong>Smart Travel</strong><small>Agency Portal</small></span></div><nav aria-label="Agency sections">{nav.map((item) => <button className={tab === item ? 'selected' : ''} key={item} onClick={() => { setTab(item); setScreen('list'); setNotice(null); }}>{item === 'Dashboard' ? '▦' : item === 'Trip Requests' ? '▤' : item === 'Packages & Routes' ? '▣' : item === 'Bookings & eSewa' ? '▱' : item === 'Trips & Feedback' ? '♧' : '♢'}<span>{item}</span>{item === 'Trip Requests' && <b>{inbox?.requests.filter(r=>!r.proposal).length ?? 0}</b>}</button>)}</nav><footer><span>{name.slice(0, 2).toUpperCase()}</span><div><strong>{name}</strong><small>Travel Agency</small></div><button onClick={onLogout}>Log out</button></footer></aside>
     <section className="agency-main">
       {tab === 'Packages & Routes' ? <>
         {screen === 'new' ? <>
@@ -151,18 +152,9 @@ export default function AgencyDashboard({ name, onLogout }: { name: string; onLo
           </div>
         </>}
       </> : <>
-        <header className="agency-heading"><div><div className="agency-eyebrow">AGENCY WORKSPACE</div><h1>{tab === 'Dashboard' ? 'Agency Control Center' : tab}</h1><p>Manage your listings and share them with travelers.</p></div><b className="agency-verified">✓ Verified agency</b></header>
+        <header className="agency-heading"><div><div className="agency-eyebrow">AGENCY WORKSPACE</div><h1>{tab === 'Dashboard' ? 'Agency Control Center' : tab==='Trip Requests' ? 'Custom Trip Requests' : tab}</h1><p>{tab==='Trip Requests' ? 'Review traveler itineraries, filter by service and send proposals in NPR.' : 'Manage your listings and share them with travelers.'}</p></div><b className="agency-verified">✓ Verified agency</b></header>
         {notice && <div className={`agency-notice ${notice.kind}`} role="status">{notice.text}</div>}
-        {tab === 'Dashboard' ? <><div className="agency-stat-grid"><article><small>Open trip requests</small><strong>{inbox?.requests.length ?? '…'}</strong><button className="agency-text-button" onClick={() => setTab('Trip Requests')}>View requests</button></article><article><small>Active listings</small><strong>{activeListings.length}</strong><span>Published services</span></article><article><small>Confirmed bookings</small><strong>0</strong><span>No bookings yet</span></article><article><small>Net eSewa payouts</small><strong>NPR 0</strong><span>No payouts yet</span></article></div><article className="agency-panel"><div className="agency-panel-heading"><div><h2>Your active listings</h2><p>Services currently shown to travelers</p></div><button className="agency-text-button" onClick={() => setTab('Packages & Routes')}>Manage listings →</button></div>{activeListings.map((item) => <div className="agency-row" key={item._id}><span>{item.title}<small>{item.type}</small></span><b>NPR {money(item.price)}</b></div>)}{!activeListings.length && <p className="agency-empty">Add a package or transport route to show it to travelers.</p>}</article></> : tab === 'Trip Requests' ? <section className="agency-inbox">
-          <h2>Trip Requests</h2>
-          {(!inbox || inbox.message || !inbox.requests.length) && <p className="agency-empty">{inbox?.message || (inbox ? 'No requests yet' : 'Loading…')}</p>}
-          {inbox?.requests.map(item => <article className="agency-panel" key={item._id}>
-            <div className="agency-panel-heading"><div><h2>{item.title}</h2>
-              <p>{item.traveler?.fullName || 'Traveler'} · {item.service ? summary(item) : item.date}</p></div><strong>NPR {money(item.budget)}</strong></div>
-            <ol>{item.stops.map((stop,i) => <li key={i}><strong>{stop.title}</strong> {stop.note}</li>)}</ol>
-            {!!item.preferences.length && <p>{item.preferences.join(' · ')}</p>}
-          </article>)}
-        </section> : <article className="agency-panel"><h2>{tab}</h2><p className="agency-empty">This section is ready for your agency workspace.</p></article>}
+        {tab === 'Dashboard' ? <><div className="agency-stat-grid"><article><small>Open trip requests</small><strong>{inbox?.requests.filter(r=>!r.proposal).length ?? '…'}</strong><button className="agency-text-button" onClick={() => setTab('Trip Requests')}>View requests</button></article><article><small>Active listings</small><strong>{activeListings.length}</strong><span>Published services</span></article><article><small>Confirmed bookings</small><strong>0</strong><span>No bookings yet</span></article><article><small>Net eSewa payouts</small><strong>NPR 0</strong><span>No payouts yet</span></article></div><article className="agency-panel"><div className="agency-panel-heading"><div><h2>Your active listings</h2><p>Services currently shown to travelers</p></div><button className="agency-text-button" onClick={() => setTab('Packages & Routes')}>Manage listings →</button></div>{activeListings.map((item) => <div className="agency-row" key={item._id}><span>{item.title}<small>{item.type}</small></span><b>NPR {money(item.price)}</b></div>)}{!activeListings.length && <p className="agency-empty">Add a package or transport route to show it to travelers.</p>}</article></> : tab === 'Trip Requests' ? <AgencyRequests inbox={inbox} refresh={()=>refreshInbox(n=>n+1)}/> : <article className="agency-panel"><h2>{tab}</h2><p className="agency-empty">This section is ready for your agency workspace.</p></article>}
       </>}
     </section>
     {pendingDelete && <div className="agency-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setPendingDelete(null); }}><section className="agency-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-description"><div className="agency-confirm-icon">!</div><h2 id="delete-dialog-title">Delete this listing?</h2><p id="delete-dialog-description"><strong>{pendingDelete.title}</strong> will be removed from your agency listings and the traveler app. This can’t be undone.</p><footer><button className="agency-outline-button" type="button" disabled={busy} onClick={() => setPendingDelete(null)}>Cancel</button><button className="agency-confirm-delete" type="button" disabled={busy} onClick={() => void deleteListing(pendingDelete)}>{busy ? 'Deleting…' : 'Delete listing'}</button></footer></section></div>}

@@ -59,9 +59,16 @@ export default function Requests({edit}: {edit: (item:TripRequest) => void}) {
       </form>
       {status && <p>{status}</p>}
       {inbox?.requests.map(item=><article key={item._id}>
-        <div className="trip-row"><code>REQ-{item._id.slice(-6).toUpperCase()}</code><span>Awaiting Quote</span></div>
+        <div className="trip-row"><code>REQ-{item._id.slice(-6).toUpperCase()}</code><span>{item.proposals?.length ? 'Quote Ready' : 'Awaiting Quote'}</span></div>
         <h2>{item.title}</h2>
         {summary(item)}
+        {item.proposals?.map((p,i)=><div className="traveler-quote" key={i}>
+          <strong>From {p.agency}</strong>
+          <h2>Agency Quote · NPR {p.total.toLocaleString('en-IN')}</h2>
+          <div>Guide / Vehicle · {p.assignment}</div>
+          <div>{p.inclusions}</div>
+        </div>)}
+        {!!item.proposals?.length && <small>Saving changes clears existing quotes.</small>}
         <footer className="trip-row"><div>Target Budget<h2>NPR {item.budget.toLocaleString('en-IN')}</h2></div>
           <button disabled={busy} onClick={()=>{
             if (!item.service) return edit(item);
