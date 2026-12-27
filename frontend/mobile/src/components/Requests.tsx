@@ -67,9 +67,16 @@ export default function Requests({edit}: {edit: (item:TripRequest) => void}) {
       </View>
       {!!status && <Text style={s.body}>{status}</Text>}
       {inbox?.requests.map(item=><View key={item._id} style={s.card}>
-        <View style={s.row}><Text style={s.body}>REQ-{item._id.slice(-6).toUpperCase()}</Text><Text style={s.badge}>Awaiting Quote</Text></View>
+        <View style={s.row}><Text style={s.body}>REQ-{item._id.slice(-6).toUpperCase()}</Text><Text style={s.badge}>{item.proposals?.length ? 'Quote Ready' : 'Awaiting Quote'}</Text></View>
         <Text style={s.heading}>{item.title}</Text>
         <Text style={s.body}>{summary(item)}</Text>
+        {item.proposals?.map((p,i)=><View key={i} style={{backgroundColor:'#eff8f2',padding:12,gap:5,borderRadius:10}}>
+          <Text style={s.label}>From {p.agency}</Text>
+          <Text style={s.heading}>Agency Quote · NPR {p.total.toLocaleString('en-IN')}</Text>
+          <Text style={s.body}>Guide / Vehicle · {p.assignment}</Text>
+          <Text style={s.body}>{p.inclusions}</Text>
+        </View>)}
+        {!!item.proposals?.length && <Text style={s.body}>Saving changes clears existing quotes.</Text>}
         <View style={[s.row,s.footer]}>
           <View style={s.field}><Text style={s.body}>Target Budget</Text><Text style={s.heading}>NPR {item.budget.toLocaleString('en-IN')}</Text></View>
           <Pressable style={s.edit} disabled={busy} onPress={()=>{

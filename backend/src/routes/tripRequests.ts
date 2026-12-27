@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import { Schema, model } from 'mongoose';
 import { User } from '../models/User.js';
@@ -12,14 +12,17 @@ const TripRequest = model('TripRequest', new Schema({
   budget: Number,
   stops: [new Schema({title: String, note: String}, {_id:false})],
   preferences: [String],
+  revision: {type:Number, default:0},
+  responses: {type: Map, of: new Schema({
+    agency: String, declined: Boolean, total: Number, assignment: String, inclusions: String,
+  }, {_id:false})},
 }, {timestamps:true, versionKey:false}));
 
 const router = Router();
-router.use(async (req, res, next) => {
+const authorize = (agency:boolean): RequestHandler => async (req, res, next) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
   const secret = process.env.JWT_SECRET;
   if (!token || !secret) return res.status(401).json({message:'Please sign in again.'});
-  const agency = req.method === 'GET' && req.path === '/';
   const role = agency ? 'travel-agency' : 'traveler';
   let id: string;
   try {
@@ -31,14 +34,15 @@ router.use(async (req, res, next) => {
     return res.status(401).json({message:'Please sign in again.'});
   }
   try {
-    const user = await User.exists({_id:id, role, ...(agency ? {agencyApprovalStatus:'approved'} : {})});
+    const user = await User.findOne({_id:id, role, ...(agency ? {agencyApprovalStatus:'approved'} : {})}).select('fullName').lean();
     if (!user) return res.status(403).json({message:'Account access denied.'});
     res.locals.userId = user._id;
+    res.locals.agencyName = agency ? user.fullName : undefined;
     next();
   } catch (error) { next(error); }
-});
+};
 
-router.post(['/', '/:id'], async (req, res, next) => {
+router.post(['/', '/:id'], authorize(false), async (req, res, next) => {
   const {title, date, budget, stops, preferences, travelers, service} = req.body ?? {};
   const valid = (value: unknown, max: number) => typeof value === 'string' && value.trim() && value.length <= max;
   if (!valid(title, 150)) return res.status(400).json({message:'Enter a trip name or region up to 150 characters.'});
@@ -65,7 +69,7 @@ router.post(['/', '/:id'], async (req, res, next) => {
       if (typeof req.params.id !== 'string' || !/^[a-f0-9]{24}$/i.test(req.params.id)) return res.sendStatus(400);
       const updated = await TripRequest.findOneAndUpdate(
         {_id:req.params.id, traveler:res.locals.userId, service:{$exists:quick}},
-        {$set:fields}, {new:true, runValidators:true});
+        {$set:fields, $unset:{responses:1}, $inc:{revision:1}}, {new:true, runValidators:true});
       if (!updated) return res.status(404).json({message:'Request not found.'});
       return res.json({id:updated._id});
     }
@@ -74,17 +78,45 @@ router.post(['/', '/:id'], async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.get('/mine', async (_req, res, next) => {
+router.post('/:id/response', authorize(true), async (req,res,next) => {
+  const agency = res.locals.agencyName;
+  if (!agency) return res.sendStatus(403);
+  const {total, assignment, inclusions, declined, revision} = req.body ?? {};
+  if (typeof req.params.id !== 'string' || !/^[a-f0-9]{24}$/i.test(req.params.id) || !Number.isSafeInteger(revision) || revision < 0)
+    return res.status(400).json({message:'Invalid request version.'});
+  if (declined !== true && (!Number.isSafeInteger(total) || total < 1 ||
+      typeof assignment !== 'string' || !assignment.trim() || assignment.length > 200 ||
+      typeof inclusions !== 'string' || !inclusions.trim() || inclusions.length > 3000))
+    return res.status(400).json({message:'Enter a positive whole NPR total, an assignment and inclusion notes.'});
+  const response = declined === true ? {agency, declined:true} :
+    {agency, declined:false, total, assignment:assignment.trim(), inclusions:inclusions.trim()};
   try {
-    const requests = await TripRequest.find({traveler:res.locals.userId}).sort({createdAt:-1}).lean();
-    res.json({requests});
+    const result = await TripRequest.updateOne({
+      _id:req.params.id,
+      ...(revision ? {revision} : {$or:[{revision:0},{revision:{$exists:false}}]}),
+    }, {$set:{['responses.' + res.locals.userId]:response}}, {runValidators:true});
+    if (!result.matchedCount) return res.status(409).json({message:'The traveler changed this request. Review the latest plan before replying.'});
+    res.json({response});
   } catch (error) { next(error); }
 });
 
-router.get('/', async (_req, res, next) => {
+router.get('/mine', authorize(false), async (_req, res, next) => {
+  try {
+    const requests = await TripRequest.find({traveler:res.locals.userId}).sort({createdAt:-1}).lean();
+    res.json({requests:requests.map(({responses,...item})=>({
+      ...item, proposals:Object.values(responses || {}).filter(reply=>!reply.declined),
+    }))});
+  } catch (error) { next(error); }
+});
+
+router.get('/', authorize(true), async (_req, res, next) => {
   try {
     const requests = await TripRequest.find().sort({createdAt:-1}).populate('traveler','fullName -_id').lean();
-    res.json({requests});
+    const key = String(res.locals.userId);
+    res.json({requests:requests.flatMap(({responses,...item})=>{
+      const proposal = responses?.[key];
+      return proposal?.declined ? [] : [{...item,proposal}];
+    })});
   } catch (error) { next(error); }
 });
 
