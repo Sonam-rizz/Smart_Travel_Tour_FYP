@@ -122,6 +122,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
         throw new Error('Your agency application is awaiting admin review. We will email you after a decision.');
       }
       await SecureStore.setItemAsync('smartTravelToken', result.token);
+      await SecureStore.setItemAsync('smartTravelName', result.user?.fullName || 'Traveler');
       await SecureStore.setItemAsync('smartTravelRole', result.user?.role || 'traveler');
       router.replace('/dashboard' as never);
     } catch (error) {
@@ -154,6 +155,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
           return;
         }
         await SecureStore.setItemAsync('smartTravelToken', result.token);
+        await SecureStore.setItemAsync('smartTravelName', result.user?.fullName || 'Traveler');
         await SecureStore.setItemAsync('smartTravelRole', 'traveler');
         router.replace('/dashboard' as never);
       }

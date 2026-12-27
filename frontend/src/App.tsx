@@ -1,3 +1,6 @@
+import Requests from './Requests';
+import type { TripRequest } from '../mobile/src/tripRequests';
+import Itinerary from './Itinerary';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import AdminDashboard from './AdminDashboard';
 import AgencyDashboard from './AgencyDashboard';
@@ -8,18 +11,16 @@ import front4 from '../mobile/assets/front4.jpg';
 
 const welcomeImages = [front1, front2, front3, front4];
 
-type DashboardIconName = 'pin' | 'bell' | 'search' | 'sliders' | 'bus' | 'hike' | 'home' | 'tours' | 'profile' | 'compass';
+type DashboardIconName = 'mountain' | 'check' | 'search' | 'requests' | 'chat' | 'tours' | 'profile' | 'compass';
 
 function DashboardIcon({ name }: { name: DashboardIconName }) {
   const base = { width: 19, height: 19, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
   const paths: Record<DashboardIconName, React.ReactNode> = {
-    pin: <><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></>,
-    bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
+    mountain: <path d="M2 17l6-8 6 8H2Zm9-10 2-3 9 13h-5"/>,
+    check: <path d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M8 11l3 3 5-6"/>,
+    requests: <path d="M3 5h14M3 10h10M3 15h6m2 6 1-4 7-7 3 3-7 7z"/>,
+    chat: <path d="M3 3h18v15H8l-5 4z"/>,
     search: <><circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 4.2 4.2"/></>,
-    sliders: <><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="1.7" fill="currentColor"/><circle cx="15" cy="12" r="1.7" fill="currentColor"/><circle cx="8" cy="18" r="1.7" fill="currentColor"/></>,
-    bus: <><rect x="5" y="3" width="14" height="17" rx="3"/><path d="M5 9h14M8 14h.01M16 14h.01M8 20v2m8-2v2"/></>,
-    hike: <><circle cx="14" cy="4" r="2"/><path d="m12 8-3 4 3 2 1 6m-4-8-3 5m6-5 4 3 2 5m-8-6-3 7m6-8 3-4"/></>,
-    home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></>,
     tours: <><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 9v8m6-8v8"/></>,
     profile: <><circle cx="12" cy="8" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0Z"/></>,
     compass: <><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5Z"/></>,
@@ -509,29 +510,109 @@ function AgencyPendingPage({ info, onBackToSignIn }: { info: AgencyReviewInfo; o
 
 function UserDashboard({ name, onLogout }: { name: string; onLogout: () => void }) {
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState('Home');
-  const [listings, setListings] = useState<Array<{ _id: string; title: string; type: 'Tour package' | 'Transportation'; description: string; price: number; image?: string; route?: string; duration?: string; availableSeats?: number; tags?: string[]; includedServices?: string[]; itinerary?: string; tripType?: string; vehicleType?: string; vehiclePlateDriver?: string; agencyId?: { fullName?: string } }>>([]);
+  const [category, setCategory] = useState('All');
+  const [page, setPage] = useState('Explore');
+  const [failed, setFailed] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  type Trip = { _id: string; title: string; type: 'Tour package' | 'Transportation'; description: string; price: number; image?: string; route?: string; duration?: string; availableSeats?: number; tags?: string[]; includedServices?: string[]; itinerary?: string; tripType?: string; vehicleType?: string; vehiclePlateDriver?: string; agencyId?: { fullName?: string } };
+  const [selected, setSelected] = useState<Trip>();
+  const [listings, setListings] = useState<Trip[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
     fetch('/api/listings').then(async (response) => {
-      const result = await response.json() as { listings?: Array<{ _id: string; title: string; type: 'Tour package' | 'Transportation'; description: string; price: number; image?: string; route?: string; duration?: string; availableSeats?: number; tags?: string[]; includedServices?: string[]; itinerary?: string; tripType?: string; vehicleType?: string; vehiclePlateDriver?: string; agencyId?: { fullName?: string } }> };
+      const result = await response.json() as { listings?: Trip[] };
       if (!response.ok) throw new Error('Could not load available services.');
       if (active) setListings(result.listings || []);
-    }).catch(() => { if (active) setListings([]); }).finally(() => { if (active) setLoading(false); });
+    }).catch(() => { if (active) setFailed(true); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
   const visibleListings = listings.filter((listing) => {
-    const categoryMatches = activeTab === 'Transport' ? listing.type === 'Transportation' : activeTab === 'Tours' ? listing.type === 'Tour package' : true;
-    return categoryMatches && `${listing.title} ${listing.description} ${listing.route || ''} ${listing.duration || ''} ${(listing.tags || []).join(' ')} ${listing.agencyId?.fullName || ''}`.toLowerCase().includes(search.toLowerCase());
+    const categoryMatches = category === 'Transport' ? listing.type === 'Transportation' : category === 'Tours' ? listing.type === 'Tour package' : true;
+    return categoryMatches && `${listing.title} ${listing.description} ${listing.route || ''} ${listing.duration || ''} ${(listing.tags || []).join(' ')} ${listing.agencyId?.fullName || ''}`.toLowerCase().includes(search.trim().toLowerCase());
   });
-  return <section className="dashboard" aria-label="User dashboard"><div className="dashboard-scroll">
-    <header className="dashboard-header"><div className="user-avatar" aria-hidden="true">{name.charAt(0).toUpperCase()}</div><div className="dashboard-greeting"><p className="dashboard-location"><DashboardIcon name="pin"/> Kathmandu, Nepal</p><h1>Hello, {name.split(' ')[0]}</h1></div><button className="notification-button" type="button" aria-label="Notifications"><DashboardIcon name="bell"/><i /></button></header>
-    <label className="destination-search"><span><DashboardIcon name="search"/></span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search packages and routes..." aria-label="Search services" /><button type="button" aria-label="Search filters"><DashboardIcon name="sliders"/></button></label>
-    <div className="dashboard-actions"><button className="dashboard-action" type="button" onClick={() => setActiveTab('Transport')}><span className="action-symbol transport-symbol"><DashboardIcon name="bus"/></span><strong>Transportation</strong><small>Find vehicles &amp; transport services</small></button><button className="dashboard-action" type="button" onClick={() => setActiveTab('Tours')}><span className="action-symbol tour-symbol"><DashboardIcon name="hike"/></span><strong>Tour Packages</strong><small>Discover agency listings</small></button></div>
-    <div className="featured-heading"><h2>{activeTab === 'Transport' ? 'Available transportation' : activeTab === 'Tours' ? 'Available tour packages' : 'Available services'}</h2><span className="user-listing-count">{visibleListings.length}</span></div>
-    {activeTab === 'Profile' ? <div className="profile-panel"><span>Signed in as {name}</span><button type="button" onClick={onLogout}>Log out</button></div> : loading ? <p className="no-destinations">Loading services…</p> : visibleListings.length ? <div className="user-listing-grid">{visibleListings.map((listing) => <article className="user-service-card" key={listing._id}>{listing.image && <img className="user-service-image" src={listing.image} alt={listing.title} />}<div className="user-service-type">{listing.type}</div><h3>{listing.title}</h3>{(listing.route || listing.duration) && <p className="user-service-route">{listing.route}{listing.route && listing.duration ? ' · ' : ''}{listing.duration}{listing.vehicleType ? ` · ${listing.vehicleType}` : ''}{listing.availableSeats ? ` · ${listing.availableSeats} seats available` : ''}</p>}{listing.description && <p>{listing.description}</p>}{listing.itinerary && <p className="user-service-itinerary">{listing.itinerary}</p>}{listing.includedServices?.length ? <p className="user-service-inclusions"><strong>Included:</strong> {listing.includedServices.join(', ')}</p> : null}<div className="user-service-footer"><span><small>Provided by</small><strong>{listing.agencyId?.fullName || 'Travel agency'}</strong></span><b>NPR {listing.price.toLocaleString('en-IN')}</b></div></article>)}</div> : <div className="user-empty-services"><span className="user-empty-icon">⌕</span><h3>{search ? 'No matching services' : 'No services available yet'}</h3><p>{search ? 'Try a different search or clear the search field.' : 'Travel packages and transportation services published by verified agencies will appear here.'}</p>{search && <button type="button" onClick={() => setSearch('')}>Clear search</button>}</div>}
-  </div><nav className="dashboard-nav" aria-label="Dashboard navigation">{[{ label: 'Home', icon: 'home' as const }, { label: 'Transport', icon: 'bus' as const }, { label: 'Tours', icon: 'tours' as const }, { label: 'Profile', icon: 'profile' as const }].map((tab) => <button key={tab.label} type="button" className={activeTab === tab.label ? 'dashboard-tab active' : 'dashboard-tab'} onClick={() => setActiveTab(tab.label)} aria-current={activeTab === tab.label ? 'page' : undefined}><span><DashboardIcon name={tab.icon}/></span>{tab.label}</button>)}</nav></section>;
+  const tabs = [
+    ['Explore', 'compass'], ['Requests', 'requests'], ['Chat', 'chat'], ['My Trips', 'tours'],
+  ] as const;
+
+  const [editing, setEditing] = useState<TripRequest>();
+  if (page === 'Itinerary') return <Itinerary existing={editing} back={() => {
+    setEditing(undefined);
+    setPage('Explore');
+  }} chat={() => {setEditing(undefined); setPage('Chat');}}/>;
+
+  return <section className="dashboard traveler" aria-label="User dashboard">
+    {page === 'Requests' ? <Requests edit={item=>{setEditing(item);setPage('Itinerary');}}/> : <>
+    <header>
+      <div className="trip-row">
+        <span className="trip-logo"><DashboardIcon name="mountain"/></span>
+        <div className="trip-name">SMART TRAVEL NEPAL<h1>Namaste, {name.split(' ')[0]}</h1></div>
+        <button className="trip-account" onClick={() => setPage('Profile')}><DashboardIcon name="profile"/> My account</button>
+      </div>
+      {page === 'Explore' && <>
+        <label className="trip-search"><DashboardIcon name="search"/>
+          <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+            placeholder="Search treks, 4WD routes, Pokhara..." aria-label="Search trips and routes"/>
+        </label>
+        <div className="trip-filters">
+          {[['All', loading ? 'All' : 'All (' + listings.length + ')'], ['Tours', 'Tour Packages'], ['Transport', '4WD & Bus']].map(([key, label]) =>
+            <button key={key} aria-pressed={category === key} onClick={() => setCategory(key)}>{label}</button>)}
+        </div>
+      </>}
+    </header>
+    <div className="trip-feed" key={page + category + search}>
+      {page === 'Explore' ? <>
+        <aside className="trip-row">
+          <div><strong>CUSTOM ITINERARY</strong><h3>Need a private trek or jeep?</h3>Plan a custom trip with a verified agency.</div>
+          <button onClick={() => setPage('Itinerary')}>Request Trip</button>
+        </aside>
+        <div className="trip-row trip-heading">
+          <h2>Verified Trips &amp; Routes</h2>
+          <span aria-live="polite">{!loading && !failed && visibleListings.length + ' available'}</span>
+        </div>
+        {loading ? <p>Loading trips…</p> : failed ? <p role="alert">Couldn’t load trips. Refresh to try again.</p> :
+          !visibleListings.length ? <p>{listings.length ? 'No matches. Try another search or category.' : 'No trips available yet.'}</p> :
+          visibleListings.map(trip => <article key={trip._id}>
+            <div className="trip-photo">
+              <img loading="lazy" src={trip.image || front1} alt="" onError={({ currentTarget }) => {
+                if (currentTarget.getAttribute('src') !== front1) currentTarget.src = front1;
+              }}/>
+              <span>{trip.type === 'Tour package' ? 'Tour Package' : trip.vehicleType || 'Transportation'}</span>
+            </div>
+            <div className="trip-info">
+              <div className="trip-row"><span><DashboardIcon name="check"/> {trip.agencyId?.fullName || 'Travel agency'}</span>{trip.duration}</div>
+              <h2>{trip.title}</h2>
+              {[trip.route, trip.availableSeats != null && trip.availableSeats + ' seats left'].filter(Boolean).join(' · ')}
+              <footer className="trip-row">
+                <div>{trip.type === 'Tour package' ? 'Per traveler' : 'Price'}<h2>NPR {trip.price.toLocaleString('en-IN')}</h2></div>
+                <button onClick={() => { setSelected(trip); dialog.current?.showModal(); }}>View &amp; Book</button>
+              </footer>
+            </div>
+          </article>)}
+      </> : <article className="trip-info">
+        <h2>{page}</h2>
+        {page === 'Profile' && <><p>Signed in as {name}</p><button onClick={onLogout}>Log out</button></>}
+
+        {page === 'Chat' && <p>Agency chat is currently unavailable.</p>}
+        {page === 'My Trips' && <p>Online bookings are currently unavailable.</p>}
+      </article>}
+    </div>
+    </>}
+    <nav aria-label="Dashboard navigation">
+      {tabs.map(([label, icon]) => <button key={label} aria-current={page === label ? 'page' : undefined} onClick={() => setPage(label)}>
+        <DashboardIcon name={icon}/>{label}
+      </button>)}
+    </nav>
+    <dialog ref={dialog} aria-labelledby="trip-title">
+      <h2 id="trip-title">{selected?.title}</h2>
+      <p>{selected?.description}</p>
+      <p>{selected?.itinerary}</p>
+      {!!selected?.includedServices?.length && <p>Includes {selected.includedServices.join(', ')}</p>}
+      <strong>NPR {selected?.price.toLocaleString('en-IN')}</strong>
+      <p>Online booking is currently unavailable.</p>
+      <button onClick={() => dialog.current?.close()}>Close</button>
+    </dialog>
+  </section>;
 }
 
 function PasswordField({ name, placeholder, visible, onToggle, autoComplete, showRequirement = false, onRequirementChange, disabled = false }: { name: string; placeholder: string; visible: boolean; onToggle: () => void; autoComplete: string; showRequirement?: boolean; onRequirementChange?: (met: boolean) => void; disabled?: boolean }) {

@@ -1,7 +1,23 @@
+import Requests from './Requests';
+import type { TripRequest } from '../tripRequests';
+import Itinerary from './Itinerary';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { API_BASE, type Listing } from '../api';
+
+import * as SecureStore from 'expo-secure-store';
+import { router } from 'expo-router';
+
+const tabs = ['Explore', 'Requests', 'Chat', 'My Trips'] as const;
+type Page = typeof tabs[number] | 'Account' | 'Itinerary';
+const pine = '#00382c';
+const line = '#d1dad5';
+
+async function logout() {
+  await Promise.all(['smartTravelToken', 'smartTravelRole', 'smartTravelName'].map(key => SecureStore.deleteItemAsync(key)));
+  router.replace('/login');
+}
 
 export default function UserDashboard() {
   const [search, setSearch] = useState('');
@@ -28,22 +44,163 @@ export default function UserDashboard() {
     return categoryMatches && query.includes(search.trim().toLowerCase());
   }), [activeTab, listings, search]);
 
-  return <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}><View style={styles.screen}>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.eyebrow}>SMART TRAVEL NEPAL</Text><Text style={styles.title}>Explore services</Text><Text style={styles.subtitle}>Packages and transport offered by verified travel agencies.</Text>
-      <TextInput value={search} onChangeText={setSearch} placeholder="Search packages, routes, agencies..." placeholderTextColor="#78847e" style={styles.search} accessibilityLabel="Search services" />
-      <View style={styles.filters}>{(['All', 'Tour package', 'Transportation'] as const).map((tab) => <Pressable key={tab} onPress={() => setActiveTab(tab)} style={[styles.filter, activeTab === tab && styles.filterActive]}><Text style={[styles.filterText, activeTab === tab && styles.filterTextActive]}>{tab === 'All' ? 'All services' : tab === 'Tour package' ? 'Tour packages' : 'Transport'}</Text></Pressable>)}</View>
-      <View style={styles.heading}><Text style={styles.sectionTitle}>{activeTab === 'All' ? 'Available services' : activeTab === 'Tour package' ? 'Tour packages' : 'Transportation'}</Text><Text style={styles.count}>{visible.length}</Text></View>
-      {loading ? <View style={styles.message}><ActivityIndicator color="#075b49" /><Text style={styles.muted}>Loading services...</Text></View> : error ? <View style={styles.empty}><Text style={styles.cardTitle}>Services unavailable</Text><Text style={styles.muted}>{error}</Text></View> : visible.length ? visible.map((listing) => <View key={listing._id} style={styles.card}>{listing.image ? <Image source={{ uri: listing.image }} style={styles.photo} accessibilityLabel={`${listing.title} photo`} /> : null}<Text style={styles.type}>{listing.type}</Text><Text style={styles.cardTitle}>{listing.title}</Text>{listing.route || listing.duration ? <Text style={styles.route}>{[listing.route, listing.duration, listing.vehicleType, listing.availableSeats ? `${listing.availableSeats} seats available` : ''].filter(Boolean).join(' · ')}</Text> : null}{listing.description ? <Text style={styles.description}>{listing.description}</Text> : null}{listing.itinerary ? <Text style={styles.description}>{listing.itinerary}</Text> : null}{listing.includedServices?.length ? <Text style={styles.includes}>{listing.type === 'Transportation' ? 'Amenities: ' : 'Included: '}{listing.includedServices.join(', ')}</Text> : null}<View style={styles.cardFooter}><View style={styles.provider}><Text style={styles.providerLabel}>Provided by</Text><Text style={styles.providerName}>{listing.agencyId?.fullName || 'Travel agency'}</Text></View><Text style={styles.price}>NPR {listing.price.toLocaleString('en-IN')}</Text></View></View>) : <View style={styles.empty}><Text style={styles.cardTitle}>{search ? 'No matching services' : 'No services available yet'}</Text><Text style={styles.muted}>{search ? 'Try another search or category.' : 'New packages and transport services published by agencies will show here.'}</Text></View>}
+  const [name, setName] = useState('Traveler');
+  const [page, setPage] = useState<Page>('Explore');
+  useEffect(() => {
+    void SecureStore.getItemAsync('smartTravelName').then(value => setName(value || 'Traveler'));
+  }, []);
+
+  const [editing, setEditing] = useState<TripRequest>();
+  if (page === 'Itinerary') return <Itinerary existing={editing} back={() => {
+    setEditing(undefined);
+    setPage('Explore');
+  }} chat={() => {setEditing(undefined); setPage('Chat');}}/>;
+
+  return <SafeAreaView style={s.safe}>
+    {page === 'Requests' ? <Requests edit={item=>{setEditing(item);setPage('Itinerary');}}/> : <>
+    <View style={s.header}>
+      <View style={s.row}>
+        <View style={s.logo}><Text style={s.white}>△▲</Text></View>
+        <View style={s.flex}>
+          <Text style={s.small}>SMART TRAVEL NEPAL</Text>
+          <Text style={s.title}>Namaste, {name.trim().split(/\s+/)[0]}</Text>
+        </View>
+        <Pressable hitSlop={8} onPress={() => setPage('Account')} style={s.account}>
+          <Text style={s.label}>My account</Text>
+        </Pressable>
+      </View>
+      {page === 'Explore' && <>
+        <View style={[s.row, s.search]}>
+          <View style={s.lens}><View style={s.handle}/></View>
+          <TextInput value={search} onChangeText={setSearch} placeholder="Search treks, 4WD routes, Pokhara..."
+            placeholderTextColor="#64736e" style={s.input} accessibilityLabel="Search trips and routes"/>
+        </View>
+        <View style={[s.row, s.wrap]}>
+          {(['All', 'Tour package', 'Transportation'] as const).map(tab =>
+            <Pressable key={tab} hitSlop={4} accessibilityRole="button" accessibilityState={{selected: activeTab === tab}}
+              onPress={() => setActiveTab(tab)} style={[s.chip, activeTab === tab && s.active]}>
+              <Text style={[s.label, activeTab === tab && s.white]}>
+                {tab === 'All' ? loading ? 'All' : `All (${listings.length})` : tab === 'Tour package' ? 'Tour Packages' : '4WD & Bus'}
+              </Text>
+            </Pressable>)}
+        </View>
+      </>}
+    </View>
+    <ScrollView key={page} style={s.feed} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      {page === 'Explore' ? <>
+        <Pressable accessibilityRole="button" onPress={() => setPage('Itinerary')} style={[s.row, s.banner]}>
+          <View style={s.flex}>
+            <Text style={s.caption}>CUSTOM ITINERARY</Text>
+            <Text style={s.question}>Need a private trek or jeep?</Text>
+            <Text style={[s.small, s.white]}>Plan a custom trip with a verified agency.</Text>
+          </View>
+          <View style={s.lightButton}><Text style={s.label}>Request Trip</Text></View>
+        </Pressable>
+        <View style={s.row}>
+          <Text style={[s.title, s.flex]}>Verified Trips &amp; Routes</Text>
+          {!loading && !error && <Text style={s.small}>{visible.length} available</Text>}
+        </View>
+        {loading ? <ActivityIndicator color={pine}/> : error ? <Text accessibilityRole="alert">{error}</Text> :
+          visible.length ? visible.map(trip => <TripCard key={trip._id} trip={trip}/>) :
+          <Text>{listings.length ? 'No matches. Try another search or category.' : 'No trips available yet.'}</Text>}
+      </> : <View style={[s.card, s.info]}>
+        <Text style={s.title}>{page}</Text>
+        {page === 'Account' && <>
+          <Text>{name}</Text>
+          <Pressable style={s.button} onPress={logout}><Text style={[s.label, s.white]}>Log out</Text></Pressable>
+        </>}
+
+        {page === 'Chat' && <Text>Agency chat is currently unavailable.</Text>}
+        {page === 'My Trips' && <Text>Online bookings are currently unavailable.</Text>}
+      </View>}
     </ScrollView>
-  </View></SafeAreaView>;
+    </>}
+    <View style={[s.row, s.nav]}>
+      {tabs.map(tab => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{selected: page === tab}}
+        style={s.tab} onPress={() => setPage(tab)}>
+        <View style={[s.icon, tab === 'Explore' && s.circle, page === tab && s.selected]}>
+          {tab === 'Explore' && <View style={s.needle}/>}
+          {tab === 'Requests' && <><View style={s.rule}/><View style={s.rule}/></>}
+          {tab === 'Chat' && <View style={s.tail}/>}
+          {tab === 'My Trips' && <View style={s.grip}/>}
+        </View>
+        <Text style={[s.small, page === tab && s.bold]}>{tab}</Text>
+      </Pressable>)}
+    </View>
+  </SafeAreaView>;
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#f4f7f5' }, screen: { flex: 1 }, content: { padding: 18, paddingBottom: 36 },
-  eyebrow: { color: '#08724c', fontSize: 10, fontWeight: '800', letterSpacing: 1.2, marginBottom: 7 }, title: { color: '#18251f', fontSize: 25, fontWeight: '800' }, subtitle: { color: '#62716b', fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 16 },
-  search: { height: 46, paddingHorizontal: 15, backgroundColor: '#fff', borderWidth: 1, borderColor: '#d5dfd9', borderRadius: 12, color: '#18251f' }, filters: { flexDirection: 'row', gap: 7, marginTop: 12, marginBottom: 20 }, filter: { paddingVertical: 9, paddingHorizontal: 11, borderRadius: 18, backgroundColor: '#e8eeea' }, filterActive: { backgroundColor: '#075b49' }, filterText: { color: '#42544b', fontSize: 10, fontWeight: '600' }, filterTextActive: { color: '#fff' },
-  heading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }, sectionTitle: { color: '#18251f', fontSize: 16, fontWeight: '700' }, count: { color: '#075b49', fontWeight: '700' },
-  card: { padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#d9e1dc', borderRadius: 13, backgroundColor: '#fff' }, photo: { width: '100%', height: 170, borderRadius: 9, marginBottom: 10, backgroundColor: '#e8eeea' }, type: { alignSelf: 'flex-start', color: '#08724c', backgroundColor: '#e4f7ed', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12, fontSize: 9, fontWeight: '700', overflow: 'hidden' }, cardTitle: { color: '#1b2b24', fontSize: 15, fontWeight: '700', marginTop: 9 }, route: { color: '#40594b', fontSize: 10, fontWeight: '600', lineHeight: 15, marginTop: 4 }, description: { color: '#68766e', fontSize: 11, lineHeight: 16, marginTop: 6 }, includes: { color: '#40594b', fontSize: 10, lineHeight: 15, marginTop: 7 }, cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 13, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#e5ebe8' }, provider: { flex: 1, paddingRight: 8 }, providerLabel: { color: '#78847e', fontSize: 9 }, providerName: { color: '#34453c', fontSize: 11, fontWeight: '600', marginTop: 2 }, price: { color: '#075b49', fontSize: 12, fontWeight: '800' },
-  empty: { padding: 18, borderWidth: 1, borderColor: '#d9e1dc', borderRadius: 12, backgroundColor: '#fff' }, message: { alignItems: 'center', gap: 8, padding: 24 }, muted: { color: '#68766e', fontSize: 11, lineHeight: 16, marginTop: 5 },
+function TripCard({trip}: {trip: Listing}) {
+  const [expanded, setExpanded] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const tour = trip.type === 'Tour package';
+  return <View style={s.card}>
+    <Image source={trip.image && !broken ? {uri: trip.image} : require('../../assets/front1.jpg')}
+      style={s.photo} onError={() => setBroken(true)}/>
+    <View style={s.badge}><Text style={s.small}>{tour ? 'Tour Package' : trip.vehicleType || 'Transportation'}</Text></View>
+    <View style={s.info}>
+      <View style={s.row}>
+        <Text style={[s.small, s.flex]}>✓ {trip.agencyId?.fullName || 'Travel agency'}</Text>
+        <Text style={s.small}>{trip.duration}</Text>
+      </View>
+      <Text style={s.title}>{trip.title}</Text>
+      <Text style={s.small}>{[trip.route, trip.availableSeats != null && trip.availableSeats + ' seats left'].filter(Boolean).join(' · ')}</Text>
+      {expanded && <>
+        <Text>{trip.description}</Text>
+        {!!trip.itinerary && <Text>{trip.itinerary}</Text>}
+        {!!trip.includedServices?.length && <Text>Includes {trip.includedServices.join(', ')}</Text>}
+        <Text style={s.label}>Online booking is currently unavailable.</Text>
+      </>}
+      <View style={[s.row, s.footer]}>
+        <View style={s.flex}>
+          <Text style={s.small}>{tour ? 'Per traveler' : 'Price'}</Text>
+          <Text style={s.title}>NPR {trip.price.toLocaleString('en-IN')}</Text>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityState={{expanded}} style={s.button} onPress={() => setExpanded(!expanded)}>
+          <Text style={[s.label, s.white]}>{expanded ? 'Show less' : 'View & Book'}</Text>
+        </Pressable>
+      </View>
+    </View>
+  </View>;
+}
+const s = StyleSheet.create({
+  safe: {flex:1, backgroundColor:'white'},
+  flex: {flex:1},
+  header: {padding:12, gap:11, borderBottomWidth:1, borderColor:line},
+  row: {flexDirection:'row', alignItems:'center', gap:7},
+  wrap: {flexWrap:'wrap'},
+  title: {fontSize:16, fontWeight:'700', color:'#101c23'},
+  small: {fontSize:11, color:'#243a40', lineHeight:15},
+  label: {fontSize:12, fontWeight:'600', color:pine},
+  white: {color:'white'},
+  logo: {backgroundColor:pine, width:33, height:33, alignItems:'center', justifyContent:'center', borderRadius:10},
+  account: {backgroundColor:'#dcfce7', paddingHorizontal:10, paddingVertical:5, borderRadius:18},
+  search: {borderWidth:1, borderColor:line, backgroundColor:'#f3f4f1', borderRadius:8, paddingHorizontal:12},
+  lens: {width:10, height:10, borderRadius:5, borderWidth:1, borderColor:pine, marginRight:3},
+  handle: {position:'absolute', width:6, height:1, backgroundColor:pine, left:7, top:9, transform:[{rotate:'45deg'}]},
+  input: {flex:1, minHeight:38, paddingVertical:6, color:'#172924', fontSize:13},
+  chip: {paddingHorizontal:10, paddingVertical:7, backgroundColor:'#eceeeb', borderRadius:20},
+  active: {backgroundColor:pine},
+  feed: {flex:1, backgroundColor:'#f9faf7'},
+  content: {paddingHorizontal:12, paddingVertical:14, gap:15},
+  banner: {padding:14, backgroundColor:pine, borderRadius:12},
+  caption: {fontSize:10, fontWeight:'700', color:'#82f4dc'},
+  question: {fontSize:13, fontWeight:'700', color:'white', marginVertical:3},
+  lightButton: {paddingHorizontal:12, paddingVertical:9, backgroundColor:'white', borderRadius:22},
+  button: {paddingHorizontal:14, paddingVertical:9, backgroundColor:pine, borderRadius:22, alignItems:'center'},
+  card: {borderWidth:1, borderColor:line, borderRadius:11, overflow:'hidden', backgroundColor:'white'},
+  photo: {width:'100%', aspectRatio:2},
+  badge: {position:'absolute', top:11, left:10, paddingHorizontal:10, paddingVertical:3, borderRadius:14, backgroundColor:'white'},
+  info: {padding:14, gap:4},
+  footer: {borderTopWidth:1, borderColor:line, marginTop:8, paddingTop:10},
+  nav: {borderTopWidth:1, borderColor:line},
+  tab: {flex:1, alignItems:'center', paddingVertical:8, gap:5},
+  bold: {color:'#00624e', fontWeight:'700'},
+  icon: {width:16, height:15, borderWidth:1.5, borderRadius:2, borderColor:'#243a40', alignItems:'center', justifyContent:'center', gap:3},
+  selected: {borderColor:'#00624e', backgroundColor:'#dcfce7'},
+  circle: {borderRadius:9, height:16},
+  needle: {width:3, height:9, backgroundColor:pine, transform:[{rotate:'40deg'}]},
+  rule: {width:8, height:1, backgroundColor:pine},
+  tail: {position:'absolute', left:1, bottom:-4, width:1.5, height:5, backgroundColor:pine, transform:[{rotate:'40deg'}]},
+  grip: {position:'absolute', top:-5, width:8, height:4, borderWidth:1, borderColor:pine},
 });
