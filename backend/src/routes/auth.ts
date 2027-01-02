@@ -1,3 +1,4 @@
+import { credentials } from '../webSessions.js';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -22,9 +23,7 @@ function jwtSecret() {
   return secret;
 }
 
-function issueToken(id: string, role: string) {
-  return jwt.sign({ sub: id, role }, jwtSecret(), { expiresIn: '7d' });
-}
+
 
 function maskEmail(email: string) {
   const [name, domain] = email.split('@');
@@ -143,7 +142,7 @@ router.post('/login', async (req, res, next) => {
     }
 
     return res.json({
-      token: issueToken(String(user._id), user.role),
+      ...await credentials(req, res, String(user._id), user.role),
       user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
     });
   } catch (error) {
@@ -236,7 +235,7 @@ router.post('/verify-otp', async (req, res, next) => {
         });
       }
       return res.status(201).json({
-        token: issueToken(String(user._id), role),
+        ...await credentials(req, res, String(user._id), role),
         user: { id: String(user._id), fullName: user.fullName, email: user.email, role: user.role, agencyApprovalStatus: user.agencyApprovalStatus },
       });
     }

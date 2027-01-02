@@ -1,7 +1,8 @@
+import { token } from './session';
 import { useEffect, useRef, useState } from 'react';
 import { blankRequest, disclosure, quickDraft, saveQuick, services, summary, watchRequests, type Inbox, type TripRequest } from '../mobile/src/tripRequests';
 
-const token = () => sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') || '';
+
 
 export default function Requests({edit}: {edit: (item:TripRequest) => void}) {
   const [form, set] = useState(blankRequest);
