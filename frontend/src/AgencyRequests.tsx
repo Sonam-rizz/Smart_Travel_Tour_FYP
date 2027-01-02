@@ -1,3 +1,4 @@
+import { token } from './session';
 import { useState } from 'react';
 import { code, filters, proposalDraft, queue, respond, serviceName, submittedAt, travelerInfo, types, type Inbox, type TripRequest } from '../mobile/src/tripRequests';
 
@@ -43,7 +44,7 @@ function Editor({item,done}:{item:TripRequest; done:(declined:boolean)=>void}) {
     wait(true);
     fail('');
     try {
-      await respond('/api',()=>sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') || '',item,draft,declined);
+      await respond('/api',token,item,draft,declined);
       done(declined);
     } catch (cause) {
       fail(cause instanceof Error ? cause.message : 'Could not update this request.');

@@ -1,3 +1,4 @@
+import { token } from './session';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 type AgencyStatus = 'pending' | 'approved' | 'rejected';
@@ -13,7 +14,7 @@ type Agency = {
 type View = 'dashboard' | 'approvals';
 type Notice = { kind: 'error' | 'success'; text: string };
 
-const token = () => sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') || '';
+
 
 async function readJson<T>(response: Response): Promise<T> {
   const body = await response.text();

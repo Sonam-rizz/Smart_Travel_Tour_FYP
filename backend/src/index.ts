@@ -1,3 +1,4 @@
+import { webSessions } from './webSessions.js';
 import dotenv from "dotenv";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -30,6 +31,7 @@ app.get("/api/health", (_req, res) =>
         : databaseName,
   }),
 );
+app.use("/api", webSessions);
 app.use("/api/auth", (_req, res, next) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({ message: "MongoDB is not connected." });

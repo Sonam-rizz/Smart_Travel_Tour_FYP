@@ -1,3 +1,4 @@
+import { clearTab, newKey, saveSession, sessionChange, sessionRequest, token } from './session';
 import Requests from './Requests';
 import type { TripRequest } from '../mobile/src/tripRequests';
 import Itinerary from './Itinerary';
@@ -57,16 +58,10 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function App() {
-  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard' | 'otp-sent' | 'verify-otp' | 'reset-password' | 'agency-pending'>(() => {
-    const path = window.location.pathname;
-    if (path === '/login' || path === '/signup') return 'auth';
-    if (path === '/admin' || path === '/dashboard') return 'dashboard';
-    return sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') ? 'dashboard' : 'home';
-  });
-  const [userName, setUserName] = useState(() =>
-    sessionStorage.getItem('smartTravelUserName') || localStorage.getItem('smartTravelUserName') || 'Sonam',
-  );
-  const [accountRole, setAccountRole] = useState(() => sessionStorage.getItem('smartTravelRole') || localStorage.getItem('smartTravelRole') || 'traveler');
+  const [screen, setScreen] = useState<'home' | 'auth' | 'dashboard' | 'otp-sent' | 'verify-otp' | 'reset-password' | 'agency-pending' | 'checking'>('checking');
+  const [userName, setUserName] = useState('');
+  const [accountRole, setAccountRole] = useState('');
+  const [expiresAt, setExpiresAt] = useState(0);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -89,41 +84,61 @@ function App() {
   const welcomeCarousel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const syncRoute = () => {
+    let version = 0;
+    const syncRoute = async () => {
+      const current = ++version;
       const path = window.location.pathname;
-      if (path === '/login' || path === '/signup') {
-        setMode(path === '/signup' ? 'register' : 'login');
-        setForgotPassword(false);
-        setScreen('auth');
-      } else if (path === '/admin' || path === '/dashboard') {
-        const token = sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken');
-        const savedRole = sessionStorage.getItem('smartTravelRole') || localStorage.getItem('smartTravelRole') || 'traveler';
-        if (token && (path !== '/admin' || savedRole === 'admin')) setScreen('dashboard');
-        else {
-          window.history.replaceState({}, '', '/login');
-          setMode('login');
-          setForgotPassword(false);
-          setScreen('auth');
+      setForgotPassword(false);
+      setMode(path === '/signup' ? 'register' : 'login');
+      if (path === '/login' || path === '/signup') return setScreen('auth');
+      const protectedRoute = path === '/admin' || path === '/dashboard';
+      if (token() !== 'web.') {
+        setScreen('checking');
+        try {
+          const response = await sessionRequest('session');
+          const data = response.ok ? await response.json() : null;
+          if (current !== version) return;
+          if (data && data.expiresAt > Date.now() && (path !== '/admin' || data.role === 'admin')) {
+            setAccountRole(data.role);
+            setUserName(data.fullName);
+            setExpiresAt(data.expiresAt);
+            return setScreen('dashboard');
+          }
+          if (response.status === 401) saveSession('', false);
+        } catch {
+          if (current !== version) return;
+          setMessage({ kind: 'error', text: 'Could not verify your session. Please sign in again.' });
         }
-      } else {
-        setScreen(sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') ? 'dashboard' : 'home');
-      }
+      } else if (!protectedRoute) return setScreen('home');
+      window.history.replaceState({}, '', '/login');
+      setScreen('auth');
     };
+    const changed = (event: StorageEvent) => {
+      if (event.key !== sessionChange && event.key !== null) return;
+      ++version;
+      clearTab();
+      window.location.replace('/login');
+    };
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) void syncRoute();
+    };
+    void syncRoute();
     window.addEventListener('popstate', syncRoute);
-    return () => window.removeEventListener('popstate', syncRoute);
+    window.addEventListener('storage', changed);
+    window.addEventListener('pageshow', restored);
+    return () => {
+      ++version;
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('pageshow', restored);
+    };
   }, []);
 
   useEffect(() => {
-    const path = window.location.pathname;
-    const token = sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken');
-    const savedRole = sessionStorage.getItem('smartTravelRole') || localStorage.getItem('smartTravelRole') || 'traveler';
-    if ((path === '/admin' && (!token || savedRole !== 'admin')) || (path === '/dashboard' && !token)) {
-      window.history.replaceState({}, '', '/login');
-      setMode('login');
-      setForgotPassword(false);
-      setScreen('auth');
-    }
-  }, []);
+    if (screen !== 'dashboard') return;
+    const timer = window.setTimeout(logout, Math.max(0, expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [screen, expiresAt]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -178,12 +193,13 @@ function App() {
       }
     }
     try {
+      const key = newKey();
       const endpoint = mode === 'register' ? 'register' : forgotPassword ? 'forgot-password' : 'login';
       const response = await fetch(`/api/auth/${endpoint}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Web-Key': key, 'X-Remember': remember ? 'yes' : 'no' }, body: JSON.stringify(body),
       });
       const responseText = await response.text();
-      let result: { message?: string; token?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string; applicationReference?: string; createdAt?: string; companyDocument?: { name?: string } }; destination?: string; developmentCode?: string } = {};
+      let result: { message?: string; expiresAt?: number; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string; applicationReference?: string; createdAt?: string; companyDocument?: { name?: string } }; destination?: string; developmentCode?: string } = {};
       if (responseText.trim()) {
         try {
           result = JSON.parse(responseText) as typeof result;
@@ -220,8 +236,9 @@ function App() {
         if (result.user?.role === 'travel-agency' && result.user.agencyApprovalStatus !== 'approved') {
           throw new Error('Your agency application is waiting for admin approval. We will email you when it is approved.');
         }
-        if (!result.token || !result.user) throw new Error('The server response was incomplete. Please try again.');
-        saveSession(result.token, result.user.fullName ?? 'Traveler', !remember, result.user.role);
+        if (!result.expiresAt || !result.user) throw new Error('The server response was incomplete. Please try again.');
+        saveSession(key, remember);
+        setExpiresAt(result.expiresAt);
         setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
         window.history.replaceState({}, '', result.user.role === 'admin' ? '/admin' : '/dashboard');
@@ -234,26 +251,10 @@ function App() {
     }
   }
 
-  function saveSession(token: string, name: string, temporary: boolean, roleName = 'traveler') {
-    const storage = temporary ? sessionStorage : localStorage;
-    const otherStorage = temporary ? localStorage : sessionStorage;
-    storage.setItem('smartTravelToken', token);
-    storage.setItem('smartTravelUserName', name);
-    storage.setItem('smartTravelRole', roleName);
-    otherStorage.removeItem('smartTravelToken');
-    otherStorage.removeItem('smartTravelUserName');
-    otherStorage.removeItem('smartTravelRole');
-  }
-
   function logout() {
-    ['smartTravelToken', 'smartTravelUserName', 'smartTravelRole'].forEach((key) => {
-      sessionStorage.removeItem(key);
-      localStorage.removeItem(key);
-    });
-    setAccountRole('traveler');
-    setUserName('Traveler');
-    window.history.replaceState({}, '', '/');
-    setScreen('home');
+    void sessionRequest('logout').catch(() => undefined);
+    saveSession('', false);
+    window.location.replace('/login');
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
@@ -265,10 +266,11 @@ function App() {
     setMessage(null);
     setBusy(true);
     try {
+      const key = newKey();
       const response = await fetch('/api/auth/verify-otp', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code: otpCode, purpose: otpPurpose }),
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Web-Key': key }, body: JSON.stringify({ email, code: otpCode, purpose: otpPurpose }),
       });
-      const result = await response.json() as { message?: string; token?: string; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string; applicationReference?: string; createdAt?: string; companyDocument?: { name?: string } } };
+      const result = await response.json() as { message?: string; expiresAt?: number; resetToken?: string; agencyApprovalPending?: boolean; user?: { fullName?: string; role?: string; agencyApprovalStatus?: string; applicationReference?: string; createdAt?: string; companyDocument?: { name?: string } } };
       if (!response.ok) throw new Error(result.message ?? 'The code could not be verified. Try again.');
       if (otpPurpose === 'password-reset') {
         if (!result.resetToken) throw new Error('The reset session could not be started. Request a new code.');
@@ -285,8 +287,9 @@ function App() {
           setScreen('agency-pending');
           return;
         }
-        if (!result.token || !result.user) throw new Error('The account could not be created. Please try again.');
-        saveSession(result.token, result.user.fullName ?? 'Traveler', false, result.user.role || 'traveler');
+        if (!result.expiresAt || !result.user) throw new Error('The account could not be created. Please try again.');
+        saveSession(key, false);
+        setExpiresAt(result.expiresAt);
         setAccountRole(result.user.role || 'traveler');
         setUserName(result.user.fullName ?? 'Traveler');
         window.history.replaceState({}, '', result.user.role === 'admin' ? '/admin' : '/dashboard');
@@ -364,6 +367,7 @@ function App() {
     if (digits && index < 5) otpInputs.current[index + 1]?.focus();
   }
 
+  if (screen === 'checking') return <main className="page-shell" role="status">Checking session...</main>;
   const title = forgotPassword ? 'Reset Password' : mode === 'login' ? 'Welcome Back!' : 'Create Account';
   return (
     <main className="page-shell">

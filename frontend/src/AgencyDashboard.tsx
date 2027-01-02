@@ -1,3 +1,4 @@
+import { token } from './session';
 import AgencyRequests from './AgencyRequests';
 import { watchRequests, type Inbox } from '../mobile/src/tripRequests';
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
@@ -29,7 +30,7 @@ type Notice = { kind: 'error' | 'success'; text: string };
 const services = ['Licensed guide', 'Permits', 'Stay & meals', 'Private transport'];
 const blankDraft = (): Draft => ({ title: '', type: 'Tour package', description: '', price: 1, image: '', route: '', duration: '', availableSeats: 10, tags: [], includedServices: [], itinerary: '', tripType: 'One-Way Bus (Point-to-Point Drop-off)', vehicleType: 'Tourist Bus (A/C)', boardingPoint: '', dropOffDestination: '', vehiclePlateDriver: '' });
 const toDraft = (listing: Listing): Draft => ({ title: listing.title, type: listing.type, description: listing.description, price: listing.price, image: listing.image || '', route: listing.route || '', duration: listing.duration || '', availableSeats: listing.availableSeats ?? 0, tags: listing.tags || [], includedServices: listing.includedServices || [], itinerary: listing.itinerary || '', tripType: listing.tripType || '', vehicleType: listing.vehicleType || '', boardingPoint: listing.boardingPoint || '', dropOffDestination: listing.dropOffDestination || '', vehiclePlateDriver: listing.vehiclePlateDriver || '' });
-const token = () => sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') || '';
+
 const money = (value: number) => value.toLocaleString('en-IN');
 
 export default function AgencyDashboard({ name, onLogout }: { name: string; onLogout: () => void }) {

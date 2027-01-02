@@ -1,3 +1,4 @@
+import { token } from './session';
 import { disclosure, sendPlan } from '../mobile/src/tripRequests';
 import { useState } from 'react';
 import { addStop, initialPlan, preferences, type BuilderProps } from '../mobile/src/itinerary';
@@ -13,7 +14,7 @@ export default function Itinerary({back, chat, existing}: BuilderProps) {
     setSending(true);
     show('');
     try {
-      await sendPlan('/api', () => sessionStorage.getItem('smartTravelToken') || localStorage.getItem('smartTravelToken') || '', plan, existing?._id);
+      await sendPlan('/api', token, plan, existing?._id);
       if (existing) return back();
       update(initialPlan);
       show('Trip request sent to approved agencies.');
